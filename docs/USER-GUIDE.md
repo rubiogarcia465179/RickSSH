@@ -1,0 +1,241 @@
+# RickSSH user guide
+
+- [1. Install](#1-install)
+- [2. First start: your first session](#2-first-start-your-first-session)
+- [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
+- [4. Connect](#4-connect)
+- [5. Many terminals: tabs and split view](#5-many-terminals-tabs-and-split-view)
+- [6. Files: browse, upload, download](#6-files-browse-upload-download)
+- [7. Copy and paste](#7-copy-and-paste)
+- [8. Run a command on many servers](#8-run-a-command-on-many-servers)
+- [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
+- [10. Tunnels, X11 and gateways](#10-tunnels-x11-and-gateways)
+- [11. Keys: generate, import, install](#11-keys-generate-import-install)
+- [12. Settings and appearance](#12-settings-and-appearance)
+- [13. Import, export, backup](#13-import-export-backup)
+- [14. Keyboard shortcuts](#14-keyboard-shortcuts)
+- [15. Troubleshooting](#15-troubleshooting)
+
+---
+
+## 1. Install
+
+RickSSH runs on your computer only. **Nothing is installed on your servers**: it works with any standard SSH server (Linux, macOS, BSD, Windows OpenSSH, routers and switches).
+
+### Windows 10 / 11 (x64 or ARM64)
+
+1. Download `RickSSH-win-arm64.zip` (Snapdragon / ARM PCs) or `RickSSH-win-x64.zip` (Intel / AMD) from the project's Releases page.
+   *Not sure which?* Settings › System › About › *System type*.
+2. Unzip it anywhere, for example `C:\Users\<you>\RickSSH`.
+3. Double-click `RickSSH.exe`. To pin it: right-click › *Show more options* › *Send to* › *Desktop (create shortcut)*, or *Pin to Start*.
+4. The first time, Windows SmartScreen may say "Windows protected your PC" because the build is not code-signed yet: click **More info › Run anyway**.
+
+Requirements: none to install. RickSSH is self-contained (it carries its own .NET runtime), and the Microsoft Edge WebView2 runtime it uses is part of Windows 11 (on Windows 10 it comes with Edge; if it is missing, Windows offers it).
+
+**Portable mode:** put an empty file named `portable.flag` next to `RickSSH.exe` and all data (sessions, settings, vault) is kept in a `data` folder beside it, for example on a USB stick. Note that saved passwords stay readable only by the same Windows user on the same PC.
+
+**Uninstall:** delete the folder (and the shortcut). Your data is in `%APPDATA%\RickSSH` and `%LOCALAPPDATA%\RickSSH`; delete them too to remove saved sessions and passwords.
+
+### Ubuntu / Debian (x64 or ARM64)
+
+```bash
+sudo apt install libwebkit2gtk-4.1-0 libsecret-tools wl-clipboard xclip   # web view, keyring, clipboard
+tar xf RickSSH-linux-x64.tar.gz -C ~/.local/opt/rickssh                     # or linux-arm64
+~/.local/opt/rickssh/rickssh
+```
+
+Optional menu entry: create `~/.local/share/applications/rickssh.desktop` with `Exec=$HOME/.local/opt/rickssh/rickssh` and `Icon=$HOME/.local/opt/rickssh/rickssh.png`.
+
+### macOS (Apple Silicon or Intel)
+
+1. Download `RickSSH-osx-arm64.tar.gz` (M1/M2/M3/M4…) or `RickSSH-osx-x64.tar.gz` (Intel) and extract it.
+2. Run `rickssh`. The build is not notarized yet, so the first time: right-click › **Open** › **Open** (or `xattr -d com.apple.quarantine rickssh`).
+
+Building from source instead: see the [README](../README.md#get-it).
+
+## 2. First start: your first session
+
+![The session editor](screenshots/editor.png)
+
+1. Click **+** at the top of the sidebar (or press **Ctrl+Shift+N**).
+2. **General:** a name (`web-01`), the host name or IP, the port (22) and the username. Pick a session tab and folder if you like.
+3. **Authentication:** choose how to log in.
+   - *Password:* type it and it is saved encrypted for your account only. Next time, a double-click connects without asking.
+   - *Key:* choose a key file, import one into the vault, or **Generate new key**.
+   - *Automatic* (default) tries your keys first, then the saved password.
+4. Click **Save and connect**.
+
+![Authentication page](screenshots/editor-auth.png)
+
+The first time you connect to a server, RickSSH shows its **fingerprint** and asks whether to trust it. This protects you from connecting to an impostor. If you want to be sure, compare it with the output of `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server. RickSSH remembers the answer; if the key ever changes, you get a red warning.
+
+![Trust this server?](screenshots/hostkey.png)
+
+**Already have `~/.ssh/config`?** Sidebar › import button › *Import hosts from ~/.ssh/config*: every host becomes a session (with user, port, key, gateway and tunnels).
+
+## 3. Organize sessions: tabs and folders
+
+![Session tabs and folders](screenshots/tabs-all.png)
+
+**Session tabs** (top of the sidebar: *All, Work, Home, Local, VPN*, plus your own with **+**) separate environments. A tab shows its own sessions **and only its own open terminals**; switching tabs never disconnects anything. *All* shows everything, with a small badge naming each session's tab. Right-click a tab to rename, move, delete it, or *Open all in split view*. **Ctrl+Shift+PageDown / PageUp** cycles through tabs.
+
+**Folders** work like File Explorer:
+- **New folder** (folder icon at the top, or right-click a folder › *New subfolder*).
+- **Drag** a session onto a folder to move it; drag a folder onto another folder to nest it; drop on empty space to move to the top level.
+- **Select several:** Ctrl+click to add, Shift+click for a range, Ctrl+A for all, then drag them together.
+- **Drag onto a session tab** (e.g. *VPN*) to move items to that tab.
+- **F2** renames, **Delete** deletes (with confirmation), **Enter** connects.
+- **Search** filters by name, host or user.
+
+## 4. Connect
+
+- **Double-click** a session (or select it and press **Enter**).
+- **Quick open:** **Ctrl+Shift+P**, type a few letters, **Enter**. **Shift+Enter** opens it on a separate connection.
+- **Drag a session onto the terminal area** to open it exactly there.
+- Right-click a folder › **Open all in split view** to open a whole environment at once.
+
+The status bar shows the connection: user and host, the server IP, **PQ secure** when the key exchange is post-quantum, the cipher, the current folder, and whether folder tracking is on.
+
+If a connection drops, the terminal reconnects by itself and keeps its scrollback. After you type `exit`, press **Enter** to reconnect.
+
+## 5. Many terminals: tabs and split view
+
+![Split view grouped by IP](screenshots/split.png)
+
+Every terminal is a tab. Toggle **split view** with the button at the top right or **Ctrl+Shift+D**: all terminals of the current session tab are shown at once, **grouped by server IP** (each server has its own colour), sized to fit the screen.
+
+**Adding screens is instant:**
+
+| To | Do |
+|---|---|
+| Open another terminal on the same server | **Duplicate** (⧉) on the pane, **+** on the server's group header, or **Ctrl+Shift+T**. It shares the existing connection, so it opens immediately. |
+| Open a different session next to a pane | **+** on the pane (quick open) |
+| Open a session where you want it | Drag it from the sidebar onto a pane (left/right edge = before/after) |
+
+**Arranging by drag and drop:**
+
+![Dragging a pane: the highlighted edge shows where it will go](screenshots/arrange.png)
+
+- Drag a pane by its **title bar** onto another pane; the glowing edge shows where it lands.
+- Drag a **server group header** to move all of that server's panes.
+- Drag **tabs** in the tab bar to reorder them.
+- **Free layout** (grid button at the top, or **Ctrl+Shift+L**) stops grouping by IP so you can mix panes freely.
+- Double-click a title bar (or **Ctrl+Shift+Enter**) to maximize a pane; again to restore.
+- Filter chips (*All · 10.0.0.5 (3) · …*) show only one server's panes.
+
+Pane buttons (visible on hover and on the active pane): duplicate, open another session, VS Code, files, maximize, close. **Ctrl+Tab** / **Alt+Shift+→** move between tabs / panes.
+
+## 6. Files: browse, upload, download
+
+![File browser next to the terminal](screenshots/files.png)
+
+When you connect, the server's files appear next to the terminal (when there is room) and **follow your `cd`**. Toggle with the file button or **Ctrl+Shift+S**.
+
+| To | Do |
+|---|---|
+| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Or the upload button. |
+| Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
+| Download | Double-click a file (→ Downloads), or right-click › *Download to…* |
+| Download to the clipboard | Right-click › *Copy to Windows clipboard* (or **Ctrl+C** in the list), then paste in Explorer. |
+| Manage | Right-click: rename (F2), delete (Del), new folder, copy path, *cd here in the terminal* |
+
+Progress shows in the status bar and at the bottom of the file panel; a short message confirms each transfer. Several files transfer in parallel.
+
+## 7. Copy and paste
+
+- **Ctrl+C** copies when text is selected (otherwise it sends Ctrl+C to the program, as usual). **Ctrl+V** pastes. **Ctrl+Shift+C / V** always copy / paste.
+- Pasting multi-line text uses *bracketed paste*, so the shell does not run lines by surprise.
+- Right-click menu: copy, paste, select all, find, clear. In Settings you can make right-click paste directly (PuTTY style) or enable copy-on-select.
+- Remote programs (tmux, vim with OSC 52) can put text on your clipboard.
+- **Find** in the scrollback: **Ctrl+Shift+F** (Enter next, Shift+Enter previous, case and regex options).
+
+## 8. Run a command on many servers
+
+![Multi-execution](screenshots/multiexec.png)
+
+**Ctrl+Shift+M** (or the broadcast button) opens multi-execution. Tick terminals in the tab bar, or use *All*, *None*, or a server chip; type a command and press **Enter** to run it on all of them. **Broadcast typing** mirrors everything you type in a selected terminal to the others (useful for editing the same file on several servers). Ctrl+C in the empty command box sends Ctrl+C to all.
+
+## 9. Open the folder in VS Code
+
+Click **</>** on a pane (or **Ctrl+Shift+E**): VS Code opens with **Remote - SSH** on the same server, **in the folder you are in**, ready to edit, run and commit.
+
+Needs: VS Code with the *Remote - SSH* extension. VS Code makes its own SSH connection: keys in `~/.ssh` (or your ssh-agent) work without prompts; otherwise VS Code asks for the password. Sessions that use a RickSSH gateway need that gateway in your `~/.ssh/config` for VS Code. If VS Code is installed in an unusual place, set its path in Settings.
+
+## 10. Tunnels, X11 and gateways
+
+**Tunnels** (session editor › *Tunnels*, or live: right-click a terminal › *Tunnels…* / **Ctrl+Shift+U**):
+
+| Type | Example | Use |
+|---|---|---|
+| Local (-L) | `127.0.0.1:5432 → localhost:5432` | Reach the server's database from your PC |
+| Remote (-R) | `server:8080 → localhost:3000` | Let the server reach a dev server on your PC |
+| Dynamic (-D) | SOCKS `127.0.0.1:1080` | Browse through the server |
+
+Saved tunnels marked *auto* start when the session connects.
+
+**X11:** session editor › *X11* › enable. Needs an X server on your computer listening on TCP (for example VcXsrv or X410 on Windows, XQuartz on macOS). Then run graphical programs (`xclock`) in the terminal.
+
+**Gateway / jump host:** session editor › *Gateway* › pick another saved session. RickSSH connects to the gateway first and reaches the target through it (chains of gateways work too).
+
+## 11. Keys: generate, import, install
+
+Session editor › *Authentication* › *Key*:
+1. **Generate new key** creates a key pair and stores the private key in the vault. Its public key is shown.
+2. Save, connect once with the password, then **Install on server**: RickSSH adds the public key to `~/.ssh/authorized_keys`.
+3. Switch the method to *Private / public key* (or leave *Automatic*). From now on, no password is needed.
+
+You can also point to an existing key file (it is only read, never changed) or import a key file into the vault. Copy the public key with **Copy public key**.
+
+## 12. Settings and appearance
+
+Sidebar › **Settings** (**Ctrl+,**): font and size (**Ctrl+=** / **Ctrl+-** / **Ctrl+0** to zoom), colour scheme and custom colours, cursor, scrollback, GPU or compatibility renderer, copy/paste behaviour, reopen sessions at start, show files automatically, VS Code path, and **every keyboard shortcut** (click a field, press the new keys).
+
+Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder tracking, a command to run after login, environment variables, automatic reconnect, legacy algorithms for old devices.
+
+**Your IP addresses** are always at the top right (LAN, Wi-Fi, VPN). Click to see all and copy one; *Show public IP* asks an online service once.
+
+## 13. Import, export, backup
+
+- **Export sessions** (sidebar import button, or Settings): one file encrypted with a passphrase you choose, optionally including saved passwords and keys. Use it to move to another computer or as a backup.
+- **Import** that file on the other computer with the same passphrase. Existing sessions are never overwritten.
+- **Import ~/.ssh/config** at any time.
+
+## 14. Keyboard shortcuts
+
+| Action | Default |
+|---|---|
+| Quick open a session | Ctrl+Shift+P |
+| New session | Ctrl+Shift+N |
+| Search sessions | Ctrl+Shift+K |
+| Next / previous session tab | Ctrl+Shift+PageDown / PageUp |
+| Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V (and smart Ctrl+C / Ctrl+V) |
+| Find in terminal | Ctrl+Shift+F |
+| Split view on/off | Ctrl+Shift+D |
+| Free layout on/off | Ctrl+Shift+L |
+| Maximize / restore pane | Ctrl+Shift+Enter |
+| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Next / previous pane | Alt+Shift+→ / Alt+Shift+← |
+| Duplicate terminal | Ctrl+Shift+T |
+| Close terminal | Ctrl+Shift+W |
+| Rename tab | F2 |
+| File browser | Ctrl+Shift+S |
+| Multi-execution | Ctrl+Shift+M |
+| Tunnels | Ctrl+Shift+U |
+| Open folder in VS Code | Ctrl+Shift+E |
+| Font bigger / smaller / reset | Ctrl+= / Ctrl+- / Ctrl+0 |
+| Settings | Ctrl+, |
+
+All of them can be changed in Settings.
+
+## 15. Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| "Authentication failed" | Check user and password/key in the editor. For keys, the server needs the public key in `~/.ssh/authorized_keys` (use *Install on server*). |
+| "Host key changed" warning | The server was reinstalled, or someone is intercepting. Verify the fingerprint on the server; if expected, accept; to start over, right-click the session › *Forget host key*. |
+| Old router/switch will not connect | Session editor › *Advanced* › *Allow legacy algorithms*. |
+| Dropped files went to the home folder | Folder tracking works with bash and zsh on Linux/Unix servers. With other shells, files go to the folder shown in the file browser. |
+| Status bar does not say "PQ secure" | The server's OpenSSH is older than 8.5 (or not OpenSSH). The connection is still encrypted with classic key exchange. |
+| VS Code does not open | Install VS Code and the *Remote - SSH* extension, or set its path in Settings. |
+| Linux: blank window | Install WebKitGTK: `sudo apt install libwebkit2gtk-4.1-0`. |
+| Linux: paste of files does nothing | Install `wl-clipboard` (Wayland) or `xclip` (X11). |

@@ -1,0 +1,16 @@
+#!/bin/bash
+# One E2E iteration (from WSL, Windows build): ./tests/e2e/run-e2e.sh <n>. Needs scripts/test-sshd.sh running,
+# a published build (./build.sh publish) in %TEMP%\rickssh-build\out-win-arm64 with portable.flag and demo sessions,
+# and rickssh-e2e.mjs copied next to it. Your clipboard is saved and restored around the run.
+# One test iteration: clean state, launch app (separately from clipboard setup), drive it, clean up.
+WINTEMP="$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')"; B="$(wslpath -u "$WINTEMP")/rickssh-build"; W=$(wslpath -w $B); PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe; OUT=$B/out-win-arm64; N=$1
+/mnt/c/Windows/System32/taskkill.exe /IM RickSSH.exe /T /F >/dev/null 2>&1
+rm -f $OUT/data/settings.json; mkdir -p $B/iter-$N
+cd /mnt/c
+$PS -NoProfile -Command "\$t = Get-Clipboard -Raw; if (\$t) { Set-Content -LiteralPath '$W\\clip-backup.txt' -Value \$t -NoNewline } else { Remove-Item -ErrorAction SilentlyContinue '$W\\clip-backup.txt' }; Set-Clipboard -Path '$W\\pasted-file.txt'" >/dev/null
+$PS -NoProfile -Command "\$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333 --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion'; Start-Process -FilePath '$W\\out-win-arm64\\RickSSH.exe'" >/dev/null
+( while [ ! -f $B/iter-$N/done ]; do if [ -f $B/iter-$N/kill.flag ]; then pkill -P $(cat ${RICKSSH_TEST_DIR:-$(pwd)/.test-sshd}/sshd-demo.pid); rm -f $B/iter-$N/kill.flag; fi; sleep 0.05; done ) & WATCH=$!
+timeout 420 "/mnt/c/Program Files/nodejs/node.exe" "$W\\rickssh-e2e.mjs" "$W\\dropped-file.txt" "$W\\iter-$N" 2>&1 | tr -d '\r' | cat
+touch $B/iter-$N/done; wait $WATCH 2>/dev/null
+/mnt/c/Windows/System32/taskkill.exe /IM RickSSH.exe /T /F >/dev/null 2>&1
+$PS -NoProfile -Command "if (Test-Path '$W\\clip-backup.txt') { Set-Clipboard -Value (Get-Content -LiteralPath '$W\\clip-backup.txt' -Raw) } else { Set-Clipboard -Value ' ' }" >/dev/null

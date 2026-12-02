@@ -1,0 +1,643 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using RickSSH.Core;
+using RickSSH.Core.Import;
+using RickSSH.Core.Profiles;
+using RickSSH.Core.Security;
+using RickSSH.Core.Sftp;
+using RickSSH.Core.Ssh;
+using RickSSH.Core.Terminal;
+
+namespace RickSSH.Host;
+
+/// <summary>The persistent stores, loaded once at startup.</summary>
+public sealed record AppServices(ProfileStore Profiles, CredentialVault Vault, KnownHostsStore KnownHosts)
+{
+    public static AppServices Load(AppPaths paths, ISecretProtector protector) =>
+        new(ProfileStore.Load(paths.Sessions), new CredentialVault(paths.Vault, protector), new KnownHostsStore(paths.KnownHosts));
+}
+
+/// <summary>
+/// The only connection between the web UI and the SSH engine.
+/// <para>Hot path (strings, no JSON): <c>\u0001i</c> input, <c>\u0001m</c> multi-exec input,
+/// <c>\u0001a</c> render acks, <c>\u0001r</c> resizes, and <c>\u0001o</c> output.</para>
+/// <para>Everything else is JSON: <c>rpc</c> calls with a result, <c>ask</c>/<c>answer</c> for
+/// host-key and password prompts, and pushed events.</para>
+/// </summary>
+public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly IHostPlatform _ui;
+    private readonly AppPaths _paths;
+    private readonly AppServices _s;
+    private readonly SessionManager _sessions;
+    private readonly TransferManager _transfers = new();
+    private readonly OutputHub _output;
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _asks = new();
+    private readonly ConcurrentDictionary<string, BlobUpload> _blobs = new();
+    private int _askSeq;
+
+    public BridgeCore(IHostPlatform platform, AppPaths paths, AppServices services)
+    {
+        _ui = platform;
+        _paths = paths;
+        _s = services;
+        _output = new OutputHub(_ui, frame => _ui.PostString(frame));
+        _sessions = new SessionManager(new SshConnector(_s.Profiles, _s.Vault, _s.KnownHosts, this), _s.Profiles, this);
+        _sessions.ConnectionLost += (profileId, ex) => PostEvent("connLost", new { profileId, message = ex.Message });
+        _transfers.Progress += p => PostEvent("xfer", p);
+        _s.Profiles.Changed += () => PostEvent("profiles", new { doc = _s.Profiles.Snapshot() });
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => PostEvent("net", new { addresses = NetworkInfo.Addresses() });
+
+    /// <summary>Only web links leave the app; anything else (file:, custom schemes) is ignored.</summary>
+    public static bool TryWebUri(string url, out Uri uri) =>
+        Uri.TryCreate(url, UriKind.Absolute, out uri!) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+
+    public void OpenExternal(string url)
+    {
+        if (TryWebUri(url, out var u))
+        {
+            _ui.OpenExternal(u);
+        }
+    }
+
+    // ---------------------------------------------------------------- messages from the UI
+
+    /// <summary>
+    /// Entry point for every message from the UI (called on the UI thread).
+    /// <paramref name="droppedPaths"/> carries real file paths when the host can provide them
+    /// (WebView2 on Windows).
+    /// </summary>
+    public void OnMessage(string msg, IReadOnlyList<string>? droppedPaths = null)
+    {
+        if (msg.Length > 2 && msg[0] == '\u0001')
+        {
+            HandleFast(msg);
+            return;
+        }
+
+        using var doc = JsonDocument.Parse(msg);
+        var root = doc.RootElement.Clone();
+        switch (root.GetProperty("op").GetString())
+        {
+            case "rpc":
+                _ = HandleRpcAsync(root);
+                break;
+            case "answer":
+                if (_asks.TryRemove(root.GetProperty("id").GetInt32(), out var tcs))
+                {
+                    tcs.TrySetResult(root.GetProperty("value").Clone());
+                }
+
+                break;
+            case "drop":
+                // Windows/WebView2: real paths came with the message.
+                if (droppedPaths is { Count: > 0 })
+                {
+                    _ = SafeUploadAsync(Str(root, "term"), droppedPaths, OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                }
+
+                break;
+            case "dropPaths":
+                // Linux: the file manager gave file:// URIs, so we still have real paths.
+                _ = SafeUploadAsync(Str(root, "term"), StrList(root, "paths").Where(p => File.Exists(p) || Directory.Exists(p)).ToList(), OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                break;
+            case "blob":
+                // macOS (and any web view without paths): the UI streams the dropped files' bytes.
+                ReceiveBlobChunk(root);
+                break;
+            case "blobEnd":
+                FinishBlob(root);
+                break;
+        }
+    }
+
+    private void HandleFast(string m)
+    {
+        var sep = m.IndexOf('\u0001', 2);
+        if (sep < 0)
+        {
+            return;
+        }
+
+        var id = m[2..sep];
+        switch (m[1])
+        {
+            case 'i':
+                _sessions.Write(id, m[(sep + 1)..]);
+                break;
+            case 'm':
+                _sessions.WriteMany(id.Split(','), m[(sep + 1)..]);
+                break;
+            case 'a':
+                if (int.TryParse(m.AsSpan(sep + 1), out var n))
+                {
+                    _sessions.Ack(id, n);
+                }
+
+                break;
+            case 'r':
+                var size = m[(sep + 1)..].Split(',');
+                if (size.Length == 2 && int.TryParse(size[0], out var cols) && int.TryParse(size[1], out var rows))
+                {
+                    _sessions.Resize(id, cols, rows);
+                }
+
+                break;
+        }
+    }
+
+    private async Task HandleRpcAsync(JsonElement root)
+    {
+        var id = root.GetProperty("id").GetInt32();
+        var method = root.GetProperty("method").GetString()!;
+        var p = root.TryGetProperty("params", out var pp) ? pp : default;
+        try
+        {
+            var result = await DispatchAsync(method, p);
+            PostJson(new { op = "rpcResult", id, ok = true, result });
+        }
+        catch (Exception ex)
+        {
+            PostJson(new { op = "rpcResult", id, ok = false, error = Friendly(ex) });
+        }
+    }
+
+    // Runs on the UI thread; awaits resume on it, so WPF dialogs and the clipboard are safe here.
+    private async Task<object?> DispatchAsync(string method, JsonElement p)
+    {
+        switch (method)
+        {
+            case "app.init":
+                return new
+                {
+                    os = _ui.OsName,
+                    doc = _s.Profiles.Snapshot(),
+                    settings = File.Exists(_paths.Settings) ? await File.ReadAllTextAsync(_paths.Settings) : null,
+                        version = typeof(BridgeCore).Assembly.GetName().Version?.ToString(3),
+                };
+            case "net.addresses":
+                return NetworkInfo.Addresses();
+            case "net.publicIp":
+                return await NetworkInfo.PublicIpAsync();
+            case "app.openExternal":
+                OpenExternal(Str(p, "url"));
+                return null;
+            case "settings.save":
+                await File.WriteAllTextAsync(_paths.Settings, Str(p, "json"));
+                return null;
+
+            // -------- sessions and folders
+            case "profiles.save":
+                return SaveProfile(p);
+            case "profiles.delete":
+                _s.Profiles.DeleteSession(Str(p, "id"));
+                _s.Vault.DeleteAllFor(Str(p, "id"));
+                return null;
+            case "profiles.duplicate":
+                var copy = _s.Profiles.Duplicate(Str(p, "id"));
+                _s.Vault.CopyAll(Str(p, "id"), copy.Id);
+                return copy;
+            case "profiles.rename":
+                _s.Profiles.RenameSession(Str(p, "id"), Str(p, "name"));
+                return null;
+            case "profiles.move":
+                _s.Profiles.MoveSession(Str(p, "id"), OptStr(p, "folderId"));
+                return null;
+            case "folders.add":
+                return _s.Profiles.AddFolder(Str(p, "name"), OptStr(p, "parentId"), OptStr(p, "spaceId"));
+            case "spaces.add":
+                return _s.Profiles.AddSpace(Str(p, "name"));
+            case "spaces.rename":
+                _s.Profiles.RenameSpace(Str(p, "id"), Str(p, "name"));
+                return null;
+            case "spaces.delete":
+                _s.Profiles.DeleteSpace(Str(p, "id"));
+                return null;
+            case "spaces.move":
+                _s.Profiles.MoveSpace(Str(p, "id"), p.GetProperty("index").GetInt32());
+                return null;
+            case "spaces.assign":
+                foreach (var item in p.GetProperty("items").EnumerateArray())
+                {
+                    if (Str(item, "type") == "folder")
+                    {
+                        _s.Profiles.AssignFolderToSpace(Str(item, "id"), OptStr(p, "spaceId"));
+                    }
+                    else
+                    {
+                        _s.Profiles.AssignSessionToSpace(Str(item, "id"), OptStr(p, "spaceId"));
+                    }
+                }
+
+                return null;
+            case "folders.rename":
+                _s.Profiles.RenameFolder(Str(p, "id"), Str(p, "name"));
+                return null;
+            case "folders.move":
+                _s.Profiles.MoveFolder(Str(p, "id"), OptStr(p, "parentId"));
+                return null;
+            case "folders.expand":
+                _s.Profiles.SetFolderExpanded(Str(p, "id"), p.GetProperty("expanded").GetBoolean());
+                return null;
+            case "folders.delete":
+                foreach (var sid in _s.Profiles.DeleteFolder(Str(p, "id")))
+                {
+                    _s.Vault.DeleteAllFor(sid);
+                }
+
+                return null;
+            case "profiles.importSshConfig":
+                var cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config");
+                return File.Exists(cfg) ? _s.Profiles.AddMany(SshConfigImporter.Parse(await File.ReadAllTextAsync(cfg)), "Imported (ssh config)") : 0;
+            case "profiles.export":
+            {
+                var target = await _ui.SaveFileAsync("Export sessions", "rickssh-sessions.rickssh", ExportFilter);
+                if (target is null)
+                {
+                    return null;
+                }
+
+                await File.WriteAllTextAsync(target, ProfileExporter.Export(_s.Profiles, _s.Vault, Str(p, "passphrase"), p.GetProperty("includeSecrets").GetBoolean()));
+                return target;
+            }
+
+            case "profiles.import":
+            {
+                var source = (await _ui.OpenFilesAsync("Import sessions", false, ExportFilter)).FirstOrDefault();
+                if (source is null)
+                {
+                    return null;
+                }
+
+                var payload = ProfileExporter.Decrypt(await File.ReadAllTextAsync(source), Str(p, "passphrase"));
+                return ProfileExporter.Import(payload, _s.Profiles, _s.Vault);
+            }
+            case "knownhosts.forget":
+                return _s.KnownHosts.Forget(Str(p, "host"), p.GetProperty("port").GetInt32());
+
+            // -------- keys
+            case "keys.generate":
+                return KeyTools.GenerateEcdsaP256(OptStr(p, "comment") ?? $"{Environment.UserName}@rickssh");
+            case "keys.publicFromText":
+                return KeyTools.PublicKeyLine(Str(p, "privateKey"), OptStr(p, "passphrase"), OptStr(p, "comment") ?? "");
+            case "keys.install":
+                return await InstallPublicKeyAsync(Term(p));
+
+            // -------- terminals
+            case "term.open":
+                var profileId = Str(p, "profileId");
+                var cols = p.GetProperty("cols").GetInt32();
+                var rows = p.GetProperty("rows").GetInt32();
+                var fresh = p.TryGetProperty("forceNew", out var fn) && fn.GetBoolean();
+                // Off the UI thread: connecting may block on host-key or password prompts the UI answers.
+                return await Task.Run(() => _sessions.OpenTerminalAsync(profileId, cols, rows, fresh, CancellationToken.None));
+            case "term.close":
+                _output.Forget(Str(p, "id"));
+                _sessions.CloseTerminal(Str(p, "id"));
+                return null;
+            case "vscode.open":
+            {
+                var term = Term(p);
+                var folder = term.Cwd ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
+                var profile = _s.Profiles.Get(term.Connection.Profile.Id) ?? term.Connection.Profile;
+                VsCodeLauncher.Open(profile, folder, _ui.OsName, OptStr(p, "codePath"));
+                return new { folder, found = true };
+            }
+
+            case "vscode.available":
+                return VsCodeLauncher.Find(_ui.OsName) is not null;
+            case "term.cwd":
+                return _sessions.Get(Str(p, "id"))?.Cwd;
+
+            // -------- clipboard
+            case "clip.paste":
+                return await PasteAsync(Str(p, "term"), OptStr(p, "fallbackDir"));
+            case "clip.writeText":
+                await _ui.WriteClipboardTextAsync(Str(p, "text"));
+                return null;
+
+            // -------- SFTP
+            case "sftp.list":
+            {
+                var sftp = await Term(p).Connection.GetSftpAsync();
+                var (path, entries) = await SftpOps.ListAsync(sftp, OptStr(p, "path"), CancellationToken.None);
+                return new { path, entries };
+            }
+
+            case "sftp.mkdir":
+                await (await Term(p).Connection.GetSftpAsync()).CreateDirectoryAsync(Str(p, "path"));
+                return null;
+            case "sftp.rename":
+                await (await Term(p).Connection.GetSftpAsync()).RenameFileAsync(Str(p, "from"), Str(p, "to"), CancellationToken.None);
+                return null;
+            case "sftp.delete":
+            {
+                var sftp = await Term(p).Connection.GetSftpAsync();
+                foreach (var path in StrList(p, "paths"))
+                {
+                    await SftpOps.DeleteRecursiveAsync(sftp, path, CancellationToken.None);
+                }
+
+                return null;
+            }
+
+            case "sftp.upload":
+                return await UploadAsync(Str(p, "term"), StrList(p, "paths"), OptStr(p, "dir"), null);
+            case "sftp.download":
+            {
+                var dir = OptStr(p, "dir") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                return _transfers.Download(Term(p).Connection, StrList(p, "paths"), dir);
+            }
+
+            case "sftp.copyToClipboard":
+            {
+                // Remote -> Windows clipboard: download to a temp folder, then put the files on the clipboard.
+                var paths = StrList(p, "paths");
+                var dir = Path.Combine(_paths.TempDir, "clip-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+                var top = paths.Select(r => Path.Combine(dir, RemotePath.Name(r))).ToList();
+                return _transfers.Download(Term(p).Connection, paths, dir, doneId =>
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        await _ui.WriteClipboardFilesAsync(top);
+                        PostEvent("toast", new { level = "info", text = $"Copied {top.Count} item(s) to the clipboard: paste them in your file manager." });
+                    });
+                });
+            }
+
+            case "xfer.cancel":
+                _transfers.Cancel(Str(p, "id"));
+                return null;
+
+            // -------- tunnels
+            case "tunnels.list":
+                return Term(p).Connection.Tunnels.List();
+            case "tunnels.start":
+                return Term(p).Connection.Tunnels.Start(p.GetProperty("spec").Deserialize<TunnelSpec>(Json)!);
+            case "tunnels.stop":
+                return Term(p).Connection.Tunnels.Stop(Str(p, "id"));
+
+            // -------- native dialogs (they return real paths, which the browser never sees)
+            case "dialog.openFiles":
+                return await _ui.OpenFilesAsync(OptStr(p, "title") ?? "Choose files", p.ValueKind == JsonValueKind.Object && p.TryGetProperty("multi", out var m) && m.GetBoolean());
+            case "dialog.openFolder":
+                return await _ui.OpenFolderAsync(OptStr(p, "title") ?? "Choose a folder");
+
+            case "file.readText":
+                return await File.ReadAllTextAsync(Str(p, "path"));
+
+            default:
+                throw new InvalidOperationException("Unknown method " + method);
+        }
+    }
+
+    // ---------------------------------------------------------------- operations
+
+    private SessionProfile SaveProfile(JsonElement p)
+    {
+        var profile = p.GetProperty("profile").Deserialize<SessionProfile>(Json)!;
+        if (p.TryGetProperty("secrets", out var secrets) && secrets.ValueKind == JsonValueKind.Object)
+        {
+            // Absent = keep, null/"" = delete, string = set.
+            void Apply(string name, string key)
+            {
+                if (secrets.TryGetProperty(name, out var v))
+                {
+                    _s.Vault.Set(key, v.ValueKind == JsonValueKind.String ? v.GetString() : null);
+                }
+            }
+
+            Apply("password", SecretKeys.Password(profile.Id));
+            Apply("passphrase", SecretKeys.Passphrase(profile.Id));
+            Apply("privateKey", SecretKeys.PrivateKey(profile.Id));
+        }
+
+        profile.HasSavedPassword = _s.Vault.Has(SecretKeys.Password(profile.Id));
+        profile.HasSavedPassphrase = _s.Vault.Has(SecretKeys.Passphrase(profile.Id));
+        profile.HasVaultKey = _s.Vault.Has(SecretKeys.PrivateKey(profile.Id));
+        profile.PublicKey = TryPublicKey(profile) ?? profile.PublicKey;
+        return _s.Profiles.Upsert(profile);
+    }
+
+    private string? TryPublicKey(SessionProfile profile)
+    {
+        try
+        {
+            var text = _s.Vault.Get(SecretKeys.PrivateKey(profile.Id))
+                       ?? (profile.PrivateKeyPath is { } path && File.Exists(path) ? File.ReadAllText(path) : null);
+            return text is null ? null : KeyTools.PublicKeyLine(text, _s.Vault.Get(SecretKeys.Passphrase(profile.Id)), $"{Environment.UserName}@rickssh");
+        }
+        catch (Exception)
+        {
+            return null; // encrypted key without passphrase etc.; the editor shows no public key
+        }
+    }
+
+    private async Task<object> InstallPublicKeyAsync(TerminalSession term)
+    {
+        var profile = _s.Profiles.Get(term.Connection.Profile.Id);
+        var key = profile is null ? null : TryPublicKey(profile) ?? profile.PublicKey;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new InvalidOperationException("This session has no key configured. Add or generate one in the session editor first.");
+        }
+
+        var q = RemotePath.ShellQuote(key.Trim());
+        var cmd = $"umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF {q} ~/.ssh/authorized_keys || echo {q} >> ~/.ssh/authorized_keys)";
+        var (exit, output) = await term.Connection.RunAsync(cmd);
+        return new { ok = exit == 0, output };
+    }
+
+    /// <summary>Uploads to: an explicit folder, else the shell's current folder, else the SFTP panel's, else home.</summary>
+    private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir)
+    {
+        var term = Term(termId);
+        dir ??= term.Cwd ?? fallbackDir ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
+        // Progress shows in the status bar and the file panel; a toast comes when it is done.
+        return _transfers.Upload(term.Connection, paths, dir);
+    }
+
+    private async Task SafeUploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir)
+    {
+        try
+        {
+            if (paths.Count > 0)
+            {
+                await UploadAsync(termId, paths, dir, fallbackDir);
+            }
+        }
+        catch (Exception ex)
+        {
+            PostEvent("toast", new { level = "error", text = Friendly(ex) });
+        }
+    }
+
+    private static readonly FileFilter ExportFilter = new("RickSSH export", ["rickssh"]);
+
+    private sealed class BlobUpload
+    {
+        public required string Root;
+        public readonly object Gate = new();
+        public readonly Dictionary<string, FileStream> Open = new();
+    }
+
+    /// <summary>One chunk of a dropped file streamed by the UI: {id, path (relative), data (base64), last}.</summary>
+    private void ReceiveBlobChunk(JsonElement m)
+    {
+        var id = Str(m, "id");
+        var upload = _blobs.GetOrAdd(id, _ => new BlobUpload { Root = Path.Combine(_paths.TempDir, "drop-" + id) });
+        var rel = Str(m, "path").Replace('\\', '/');
+        if (rel.Split('/').Any(seg => seg is "" or "." or ".."))
+        {
+            return; // never write outside the drop folder
+        }
+
+        var data = Convert.FromBase64String(Str(m, "data"));
+        lock (upload.Gate)
+        {
+            if (!upload.Open.TryGetValue(rel, out var fs))
+            {
+                var full = Path.Combine(upload.Root, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                upload.Open[rel] = fs = new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+            }
+
+            fs.Write(data);
+            if (m.TryGetProperty("last", out var last) && last.GetBoolean())
+            {
+                fs.Dispose();
+                upload.Open.Remove(rel);
+            }
+        }
+    }
+
+    private void FinishBlob(JsonElement m)
+    {
+        if (!_blobs.TryRemove(Str(m, "id"), out var upload))
+        {
+            return;
+        }
+
+        lock (upload.Gate)
+        {
+            foreach (var fs in upload.Open.Values)
+            {
+                fs.Dispose();
+            }
+        }
+
+        var roots = StrList(m, "roots").Select(r => Path.Combine(upload.Root, r)).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+        _ = SafeUploadAsync(Str(m, "term"), roots, OptStr(m, "dir"), OptStr(m, "fallbackDir"));
+    }
+
+    private async Task<object> PasteAsync(string termId, string? fallbackDir)
+    {
+        var clip = await _ui.ReadClipboardAsync(_paths.TempDir);
+        if (clip.Kind == "files")
+        {
+            var xfer = await UploadAsync(termId, clip.Files, null, fallbackDir);
+            return new { kind = "files", count = clip.Files.Count, transfer = xfer };
+        }
+
+        return new { kind = clip.Kind, text = clip.Text };
+    }
+
+    // ---------------------------------------------------------------- ITerminalSink
+
+    public void Output(string terminalId, string text) => _output.Enqueue(terminalId, text);
+
+    public void CwdChanged(string terminalId, string cwd) => PostEvent("cwd", new { id = terminalId, cwd });
+
+    public void Closed(string terminalId, string reason) =>
+        // Background priority: queued after any output still waiting to be posted.
+        _ui.RunOnUiLater(() => PostJson(new { op = "termClosed", id = terminalId, reason }));
+
+    // ---------------------------------------------------------------- IConnectPrompts
+
+    public async Task<bool> ConfirmHostKeyAsync(HostKeyInfo key, HostKeyStatus status, string? previousSha256)
+    {
+        var answer = await AskAsync("hostkey", new { key.Host, key.Port, key.Algorithm, key.Sha256, key.Bits, status = status.ToString(), previous = previousSha256 });
+        return answer.ValueKind == JsonValueKind.True;
+    }
+
+    public async Task<SecretAnswer?> AskSecretAsync(string sessionName, string prompt, bool offerSave)
+    {
+        var answer = await AskAsync("secret", new { session = sessionName, prompt, offerSave });
+        return answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("value", out var v) && v.GetString() is { } value
+            ? new SecretAnswer(value, answer.TryGetProperty("save", out var s) && s.GetBoolean())
+            : null;
+    }
+
+    private async Task<JsonElement> AskAsync(string kind, object data)
+    {
+        var id = Interlocked.Increment(ref _askSeq);
+        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _asks[id] = tcs;
+        PostJson(new { op = "ask", id, kind, data });
+        try
+        {
+            return await tcs.Task.WaitAsync(TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _asks.TryRemove(id, out _);
+            return default;
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void PostEvent(string op, object payload) => PostJson(new { op, data = payload });
+
+    private void PostJson(object message)
+    {
+        var json = JsonSerializer.Serialize(message, Json);
+        if (_ui.IsUiThread)
+        {
+            _ui.PostJson(json);
+        }
+        else
+        {
+            _ui.RunOnUi(() => _ui.PostJson(json));
+        }
+    }
+
+    private TerminalSession Term(JsonElement p) => Term(Str(p, "term"));
+
+    private TerminalSession Term(string id) =>
+        _sessions.Get(id) ?? throw new InvalidOperationException("That terminal is no longer connected.");
+
+    private static string Str(JsonElement p, string name) =>
+        p.TryGetProperty(name, out var v) && v.GetString() is { } s ? s : throw new ArgumentException($"Missing '{name}'.");
+
+    private static string? OptStr(JsonElement p, string name) =>
+        p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static List<string> StrList(JsonElement p, string name) =>
+        p.GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToList();
+
+    private static string Friendly(Exception ex) => ex switch
+    {
+        Renci.SshNet.Common.SshAuthenticationException => "Authentication failed: " + ex.Message,
+        Renci.SshNet.Common.SshConnectionException => "Connection failed: " + ex.Message,
+        System.Net.Sockets.SocketException => "Network error: " + ex.Message,
+        AggregateException { InnerException: { } inner } => Friendly(inner),
+        _ => ex.Message,
+    };
+
+    public void Dispose()
+    {
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        _sessions.Dispose();
+    }
+}

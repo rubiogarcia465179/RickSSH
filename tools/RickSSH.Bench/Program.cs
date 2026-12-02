@@ -1,0 +1,254 @@
+// RickSSH.Bench: measures the engine's real latency and throughput against a server,
+// through the same SessionManager/TerminalSession/TransferManager code the app uses.
+//
+//   dotnet run -c Release --project tools/RickSSH.Bench -- <host> <port> <user> <private-key-file> [MiB]
+//
+// Uses key auth and an isolated temp profile/known-hosts store (auto-trusts the host key).
+using System.Diagnostics;
+using System.Text;
+using RickSSH.Core;
+using RickSSH.Core.Profiles;
+using RickSSH.Core.Security;
+using RickSSH.Core.Sftp;
+using RickSSH.Core.Ssh;
+using RickSSH.Core.Terminal;
+
+if (args.Length < 4)
+{
+    Console.Error.WriteLine("usage: RickSSH.Bench <host> <port> <user> <private-key-file> [MiB=256]");
+    return 2;
+}
+
+var (host, port, user, keyFile) = (args[0], int.Parse(args[1]), args[2], args[3]);
+var mib = args.Length > 4 ? int.Parse(args[4]) : 256;
+var work = Path.Combine(Path.GetTempPath(), "rickssh-bench-" + Environment.ProcessId);
+Directory.CreateDirectory(work);
+
+var store = ProfileStore.Load(Path.Combine(work, "s.json"));
+var vault = new CredentialVault(Path.Combine(work, "v.bin"), new NoProtector());
+var known = new KnownHostsStore(Path.Combine(work, "k.json"));
+var profile = store.Upsert(new SessionProfile
+{
+    Name = "bench", Host = host, Port = port, Username = user, Auth = AuthKind.PrivateKey, PrivateKeyPath = keyFile,
+    Advanced = { ShellIntegration = ShellIntegrationMode.Off, PrewarmSftp = false },
+});
+
+var sink = new Sink();
+using var mgr = new SessionManager(new SshConnector(store, vault, known, new TrustAll()), store, sink);
+sink.Acker = (id, n) => mgr.Ack(id, n); // play the role of xterm.js acknowledging rendered output
+var results = new List<(string, string)>();
+
+// 1. Connect + first prompt.
+var sw = Stopwatch.StartNew();
+var t1 = await mgr.OpenTerminalAsync(profile.Id, 200, 50, false, default);
+results.Add(("Connect: TCP + key exchange + auth + shell channel", $"{sw.Elapsed.TotalMilliseconds:F0} ms"));
+sink.WaitQuiet(t1.Id, 300);
+results.Add(("Key exchange / host key / cipher", $"{t1.KeyExchange}{(t1.PostQuantum ? " (post-quantum hybrid)" : "")} / {t1.HostKeyAlgorithm} / {t1.Cipher}"));
+
+// 2. Second tab on the same connection (channel multiplexing).
+sw.Restart();
+var t2 = await mgr.OpenTerminalAsync(profile.Id, 200, 50, false, default);
+var t2open = sw.Elapsed.TotalMilliseconds;
+results.Add(("Second tab, same host (new channel)", $"{t2open:F1} ms"));
+mgr.CloseTerminal(t2.Id);
+
+// 3. Keystroke echo round trip (what you feel when typing).
+var rtts = new List<double>();
+for (var i = 0; i < 300; i++)
+{
+    sink.Expect("x");
+    var s = Stopwatch.GetTimestamp();
+    mgr.Write(t1.Id, "x");
+    if (!sink.Wait(2000))
+    {
+        throw new TimeoutException("no echo");
+    }
+
+    rtts.Add(Stopwatch.GetElapsedTime(s).TotalMilliseconds);
+    if (i % 50 == 49)
+    {
+        mgr.Write(t1.Id, "\u0015"); // Ctrl+U clears the line
+        sink.WaitQuiet(t1.Id, 50);
+    }
+}
+
+mgr.Write(t1.Id, "\u0015");
+rtts.Sort();
+results.Add(("Keystroke echo RTT p50 / p95 / p99", $"{P(rtts, 50):F2} / {P(rtts, 95):F2} / {P(rtts, 99):F2} ms"));
+
+// 4. Terminal output throughput (server -> decoded text ready for xterm.js).
+sink.WaitQuiet(t1.Id, 200);
+sink.Expect("__END__");
+sw.Restart();
+mgr.Write(t1.Id, $"head -c {mib}M /dev/zero | tr '\\0' 'x'; echo; echo __EN\"\"D__\r");
+if (!sink.Wait(600_000))
+{
+    throw new TimeoutException("throughput run did not finish");
+}
+
+var secs = sw.Elapsed.TotalSeconds;
+results.Add(($"Terminal output ({mib} MiB)", $"{mib / secs:F0} MiB/s ({secs:F2} s)"));
+
+// 5. SFTP upload / download through the transfer manager.
+var conn = mgr.Get(t1.Id)!.Connection;
+var local = Path.Combine(work, "blob.bin");
+await using (var fs = File.Create(local))
+{
+    var buf = new byte[1 << 20];
+    Random.Shared.NextBytes(buf);
+    for (var i = 0; i < mib; i++)
+    {
+        fs.Write(buf);
+    }
+}
+
+var transfers = new TransferManager();
+var done = new TaskCompletionSource<TransferProgress>();
+transfers.Progress += p =>
+{
+    if (p.State != "running")
+    {
+        done.TrySetResult(p);
+    }
+};
+
+const string remoteDir = "/tmp";
+sw.Restart();
+transfers.Upload(conn, [local], remoteDir);
+var up = await done.Task;
+var upSecs = sw.Elapsed.TotalSeconds;
+results.Add(($"SFTP upload ({mib} MiB)", up.State == "done" ? $"{mib / upSecs:F0} MiB/s ({upSecs:F2} s)" : up.Error ?? up.State));
+
+done = new TaskCompletionSource<TransferProgress>();
+var back = Path.Combine(work, "back");
+sw.Restart();
+transfers.Download(conn, [remoteDir + "/blob.bin"], back);
+var down = await done.Task;
+var downSecs = sw.Elapsed.TotalSeconds;
+var ok = down.State == "done" && new FileInfo(Path.Combine(back, "blob.bin")).Length == new FileInfo(local).Length;
+results.Add(($"SFTP download ({mib} MiB)", down.State == "done" ? $"{mib / downSecs:F0} MiB/s ({downSecs:F2} s){(ok ? "" : " SIZE MISMATCH")}" : down.Error ?? down.State));
+await conn.RunAsync("rm -f /tmp/blob.bin");
+
+Console.WriteLine($"| Measurement ({host}:{port}) | Result |");
+Console.WriteLine("|---|---|");
+foreach (var (k, v) in results)
+{
+    Console.WriteLine($"| {k} | {v} |");
+}
+
+Directory.Delete(work, true);
+return 0;
+
+static double P(List<double> sorted, int pct) => sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(pct / 100.0 * sorted.Count) - 1)];
+
+sealed class Sink : ITerminalSink
+{
+    private readonly object _gate = new();
+    private string _tail = "";
+    private string? _needle;
+    private bool _found;
+    private long _lastOutput = Stopwatch.GetTimestamp();
+
+    public Action<string, int>? Acker;
+
+    public void Output(string terminalId, string text)
+    {
+        lock (_gate)
+        {
+            // Look for the marker in (previous tail + new text) only: O(chunk), not O(history).
+            if (_needle is not null && !_found)
+            {
+                var window = _tail + (text.Length > 4096 ? text[^4096..] : text);
+                _found = window.Contains(_needle, StringComparison.Ordinal);
+                _tail = window.Length > 64 ? window[^64..] : window;
+                if (_found)
+                {
+                    Monitor.PulseAll(_gate);
+                }
+            }
+
+            _lastOutput = Stopwatch.GetTimestamp();
+        }
+
+        Acker?.Invoke(terminalId, text.Length);
+    }
+
+    public void CwdChanged(string terminalId, string cwd) { }
+
+    public void Closed(string terminalId, string reason) { }
+
+    /// <summary>Arms a wait for <paramref name="needle"/>; call before sending the command.</summary>
+    public void Expect(string needle)
+    {
+        lock (_gate)
+        {
+            _needle = needle;
+            _found = false;
+            _tail = "";
+        }
+    }
+
+    public bool Wait(int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        lock (_gate)
+        {
+            while (!_found)
+            {
+                var left = deadline - Environment.TickCount64;
+                if (left <= 0)
+                {
+                    return false;
+                }
+
+                Monitor.Wait(_gate, (int)left);
+            }
+
+            return true;
+        }
+    }
+
+    public void WaitQuiet(string id, int quietMs)
+    {
+        while (true)
+        {
+            long last;
+            lock (_gate)
+            {
+                last = _lastOutput;
+            }
+
+            var idle = Stopwatch.GetElapsedTime(last).TotalMilliseconds;
+            if (idle >= quietMs)
+            {
+                return;
+            }
+
+            Thread.Sleep(Math.Max(1, quietMs - (int)idle));
+        }
+    }
+}
+
+sealed class TrustAll : IConnectPrompts
+{
+    /// <summary>RICKSSH_BENCH_TRUST_DELAY_MS simulates a person reading the fingerprint before trusting.</summary>
+    public async Task<bool> ConfirmHostKeyAsync(HostKeyInfo key, HostKeyStatus status, string? previousSha256)
+    {
+        if (int.TryParse(Environment.GetEnvironmentVariable("RICKSSH_BENCH_TRUST_DELAY_MS"), out var ms))
+        {
+            Console.WriteLine($"(host key {key.Algorithm} SHA256:{key.Sha256} - trusting after {ms} ms)");
+            await Task.Delay(ms);
+        }
+
+        return true;
+    }
+
+    public Task<SecretAnswer?> AskSecretAsync(string sessionName, string prompt, bool offerSave) => Task.FromResult<SecretAnswer?>(null);
+}
+
+sealed class NoProtector : ISecretProtector
+{
+    public byte[] Protect(byte[] plain) => plain;
+
+    public byte[] Unprotect(byte[] cipher) => cipher;
+}

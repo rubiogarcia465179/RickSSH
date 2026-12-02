@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>RickSSH.Core</RootNamespace>
+    <IsTrimmable>false</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The whole SSH/SFTP/forwarding protocol stack comes from SSH.NET; RickSSH only orchestrates it. -->
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <!-- DPAPI (per-Windows-user encryption) for the credential vault. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RickSSH.Core.Tests" />
+  </ItemGroup>
+
+</Project>

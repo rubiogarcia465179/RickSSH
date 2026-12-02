@@ -1,0 +1,138 @@
+namespace RickSSH.Core.Profiles;
+
+public enum AuthKind
+{
+    /// <summary>Try saved key(s), then saved password, then keyboard-interactive.</summary>
+    Auto,
+    Password,
+    PrivateKey,
+    KeyboardInteractive,
+}
+
+public enum TunnelKind
+{
+    /// <summary>-L: listen locally, connect from the server.</summary>
+    Local,
+    /// <summary>-R: listen on the server, connect from this PC.</summary>
+    Remote,
+    /// <summary>-D: local SOCKS proxy that exits at the server.</summary>
+    Dynamic,
+}
+
+public enum ShellIntegrationMode
+{
+    /// <summary>On for OpenSSH servers on Unix-like systems, off otherwise.</summary>
+    Auto,
+    On,
+    Off,
+}
+
+public sealed class TunnelSpec
+{
+    public string Id { get; set; } = Ids.New();
+    public TunnelKind Kind { get; set; } = TunnelKind.Local;
+    public string BindHost { get; set; } = "127.0.0.1";
+    public int BindPort { get; set; }
+    public string? DestHost { get; set; }
+    public int DestPort { get; set; }
+    public bool AutoStart { get; set; } = true;
+    public string? Description { get; set; }
+}
+
+public sealed class X11Settings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Display number of the local X server (VcXsrv/X410/...), usually 0 = TCP 6000.</summary>
+    public int LocalDisplay { get; set; }
+
+    /// <summary>Display number exposed on the server, 10 = TCP 6010 on the server's loopback.</summary>
+    public int RemoteDisplay { get; set; } = 10;
+}
+
+public sealed class AdvancedSettings
+{
+    public string TerminalType { get; set; } = "xterm-256color";
+    public int KeepAliveSeconds { get; set; } = 30;
+    public int ConnectTimeoutSeconds { get; set; } = 10;
+    public ShellIntegrationMode ShellIntegration { get; set; } = ShellIntegrationMode.Auto;
+    public string? StartupCommand { get; set; }
+    public bool AutoReconnect { get; set; } = true;
+    public bool PrewarmSftp { get; set; } = true;
+    public bool PreferFastCiphers { get; set; } = true;
+    /// <summary>Re-enable SHA-1, CBC ciphers and ssh-rsa/DSA signatures for very old servers and network gear.</summary>
+    public bool AllowLegacyAlgorithms { get; set; }
+    /// <summary>Open a separate TCP connection per tab instead of multiplexing channels.</summary>
+    public bool AlwaysNewConnection { get; set; }
+    public Dictionary<string, string> Environment { get; set; } = new();
+}
+
+public sealed class SessionProfile
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "New session";
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 22;
+    public string Username { get; set; } = "";
+    public string? FolderId { get; set; }
+
+    /// <summary>The session tab (Work, Home, Local, VPN, ...) it belongs to; null = only under "All".</summary>
+    public string? SpaceId { get; set; }
+
+    public AuthKind Auth { get; set; } = AuthKind.Auto;
+
+    /// <summary>Path of a private key file on disk (read only; RickSSH never modifies it).</summary>
+    public string? PrivateKeyPath { get; set; }
+
+    /// <summary>Public key line (OpenSSH format) for the configured key, shown in the editor.</summary>
+    public string? PublicKey { get; set; }
+
+    /// <summary>Another saved session used as an SSH gateway (jump host). Chains are allowed.</summary>
+    public string? JumpSessionId { get; set; }
+
+    public List<TunnelSpec> Tunnels { get; set; } = new();
+    public X11Settings X11 { get; set; } = new();
+    public AdvancedSettings Advanced { get; set; } = new();
+    public string? Color { get; set; }
+    public string? Notes { get; set; }
+    public DateTimeOffset? LastConnected { get; set; }
+
+    // Mirrors of what the vault holds, so the UI can show "saved" without reading secrets.
+    public bool HasSavedPassword { get; set; }
+    public bool HasSavedPassphrase { get; set; }
+    public bool HasVaultKey { get; set; }
+}
+
+public sealed class SessionFolder
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "New folder";
+    public string? ParentId { get; set; }
+
+    /// <summary>Session tab of the folder. Subfolders and the sessions inside always share it.</summary>
+    public string? SpaceId { get; set; }
+
+    public bool Expanded { get; set; } = true;
+}
+
+/// <summary>A tab of the session manager (Work, Home, Local, VPN, ...).</summary>
+public sealed class SessionSpace
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "New tab";
+}
+
+public sealed class ProfileDocument
+{
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
+    public List<SessionSpace> Spaces { get; set; } = new();
+    public List<SessionFolder> Folders { get; set; } = new();
+    public List<SessionProfile> Sessions { get; set; } = new();
+}
+
+public static class Ids
+{
+    public static string New() => Guid.NewGuid().ToString("N")[..12];
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Cross-platform host for Linux and macOS (also runs on Windows, used for testing).
+       Same SSH engine (RickSSH.Core), same bridge (RickSSH.Host), same web UI as the Windows app. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>rickssh</AssemblyName>
+    <RootNamespace>RickSSH.Desktop</RootNamespace>
+    <RuntimeIdentifiers>linux-x64;linux-arm64;osx-x64;osx-arm64;win-x64;win-arm64</RuntimeIdentifiers>
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <ApplicationIcon>..\RickSSH.App\Assets\rickssh.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RickSSH.Host\RickSSH.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The web UI is built once (web/ -> src/RickSSH.App/wwwroot) and shared by both hosts. -->
+    <None Include="..\RickSSH.App\wwwroot\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="rickssh.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,392 @@
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { sendAck, sendResize } from './bridge';
+import { h, icon, iconButton } from './dom';
+import { groupColor } from './layout';
+import { themeFor, type Settings } from './settings';
+import { newId, type Profile, type TerminalInfo } from './types';
+
+export const PANE_MIME = 'application/x-rickssh-pane';
+
+/** "/var/www/site/public" -> "…/site/public": enough to recognise, short enough for a title bar. */
+export function shortPath(p: string): string {
+  const parts = p.split('/').filter(Boolean);
+  return parts.length <= 2 ? p : '…/' + parts.slice(-2).join('/');
+}
+
+/** Browsers cap live WebGL contexts (~16). Beyond this many terminals, use the DOM renderer. */
+const MAX_WEBGL = 12;
+let webglInUse = 0;
+
+export type TermState = 'connecting' | 'open' | 'closed';
+
+export interface TermHooks {
+  input(view: TermView, data: string): void;
+  /** Return false when the app handled the key (xterm then ignores it). */
+  key(view: TermView, e: KeyboardEvent): boolean;
+  focus(view: TermView): void;
+  contextMenu(view: TermView, e: MouseEvent): void;
+  drop(view: TermView, data: DataTransfer): void;
+  selectionChanged(view: TermView): void;
+  reconnect(view: TermView): void;
+  close(view: TermView): void;
+  toggleMaximize(view: TermView): void;
+  openSftp(view: TermView): void;
+  duplicate(view: TermView): void;
+  addPane(view: TermView): void;
+  vscode(view: TermView): void;
+  osc52(text: string): void;
+}
+
+/**
+ * One terminal: an xterm.js instance plus its pane frame. The frame is created once and only
+ * ever re-parented by the workspace, so adding or removing panes in split view never recreates
+ * a terminal, loses scrollback, or drops output.
+ */
+export class TermView {
+  readonly key = newId();
+  readonly frame: HTMLDivElement;
+  readonly body: HTMLDivElement;
+  readonly term: Terminal;
+  readonly fit = new FitAddon();
+  readonly search = new SearchAddon();
+  info: TerminalInfo | null = null;
+  state: TermState = 'connecting';
+  title: string;
+  customTitle = false;
+  remoteTitle = '';
+  cwd: string | null = null;
+  selected = false;
+  closedByUser = false;
+  reconnectAttempts = 0;
+  /** Position chosen by the user (drag and drop); new panes go last. */
+  order = 0;
+
+  private readonly titleEl = h('span', { class: 'pane-title' });
+  private readonly metaEl = h('span', { class: 'pane-meta' });
+  private readonly dotEl = h('span', { class: 'dot' });
+  private searchBar: HTMLDivElement | null = null;
+  private opened = false;
+  private webgl: WebglAddon | null = null;
+  private fitFrame = 0;
+  private resizeTimer = 0;
+  private sentSize = '';
+  private readonly resizeObserver: ResizeObserver;
+
+  constructor(public profile: Profile, settings: Settings, hooks: TermHooks) {
+    this.title = profile.name;
+    this.body = h('div', { class: 'pane-body' });
+    // The title bar is the drag handle for arranging panes; buttons give one-click actions.
+    const header = h('div', { class: 'pane-header', draggable: 'true', title: 'Drag to rearrange · double-click to maximize', onDblclick: (e: MouseEvent) => !(e.target as HTMLElement).closest('button') && hooks.toggleMaximize(this) },
+      h('span', { class: 'grip' }, icon('grip', 12)), this.dotEl, this.titleEl, this.metaEl,
+      h('span', { class: 'spacer' }),
+      iconButton('copy', 'Duplicate: another terminal on this server (instant)', () => hooks.duplicate(this)),
+      iconButton('plus', 'Open another session next to this one', () => hooks.addPane(this)),
+      iconButton('code', 'Open this folder in VS Code (Remote-SSH)', () => hooks.vscode(this)),
+      iconButton('files', 'Files on this server', () => hooks.openSftp(this)),
+      iconButton('maximize', 'Maximize / restore', () => hooks.toggleMaximize(this)),
+      iconButton('close', 'Close', () => hooks.close(this)));
+    header.addEventListener('dragstart', (e) => {
+      e.dataTransfer!.setData(PANE_MIME, this.key);
+      e.dataTransfer!.effectAllowed = 'move';
+      this.frame.classList.add('dragging');
+    });
+    header.addEventListener('dragend', () => this.frame.classList.remove('dragging'));
+    this.frame = h('div', { class: 'pane', 'data-key': this.key }, header, this.body);
+
+    this.term = new Terminal({
+      fontFamily: settings.fontFamily,
+      fontSize: settings.fontSize,
+      lineHeight: settings.lineHeight,
+      cursorStyle: settings.cursorStyle,
+      cursorBlink: settings.cursorBlink,
+      scrollback: settings.scrollback,
+      theme: themeFor(settings),
+      allowProposedApi: true,
+      drawBoldTextInBrightColors: true,
+      rightClickSelectsWord: false,
+      smoothScrollDuration: 0,
+    });
+    this.term.loadAddon(this.fit);
+    this.term.loadAddon(this.search);
+    const unicode = new Unicode11Addon();
+    this.term.loadAddon(unicode);
+    this.term.unicode.activeVersion = '11';
+    this.term.loadAddon(new WebLinksAddon((e, uri) => {
+      if (e.ctrlKey) window.open(uri, '_blank'); // host opens it in the default browser
+    }));
+
+    this.term.onData((d) => {
+      if (this.state === 'closed') {
+        if (d === '\r') hooks.reconnect(this);
+        return;
+      }
+      if (this.state === 'open') hooks.input(this, d);
+    });
+    this.term.onResize(({ cols, rows }) => this.scheduleResize(cols, rows));
+    this.term.onSelectionChange(() => hooks.selectionChanged(this));
+    this.term.onTitleChange((t) => {
+      this.remoteTitle = t;
+      this.updateHeader();
+    });
+    this.term.onBell(() => {
+      this.frame.classList.add('bell');
+      setTimeout(() => this.frame.classList.remove('bell'), 200);
+    });
+    this.term.attachCustomKeyEventHandler((e) => hooks.key(this, e));
+    // OSC 52: let remote programs (tmux, vim, ...) put text on the Windows clipboard.
+    this.term.parser.registerOscHandler(52, (data) => {
+      const b64 = data.slice(data.indexOf(';') + 1);
+      if (b64 && b64 !== '?' && b64.length < 4_000_000) {
+        try {
+          hooks.osc52(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+        } catch {
+          /* not base64 */
+        }
+      }
+      return true;
+    });
+
+    this.body.addEventListener('mousedown', () => hooks.focus(this));
+    this.body.addEventListener('focusin', () => hooks.focus(this));
+    this.body.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      hooks.contextMenu(this, e);
+    });
+    this.body.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      this.frame.classList.add('drop-target');
+    });
+    this.body.addEventListener('dragleave', () => this.frame.classList.remove('drop-target'));
+    this.body.addEventListener('drop', (e) => {
+      e.preventDefault();
+      this.frame.classList.remove('drop-target');
+      if (e.dataTransfer?.files.length) hooks.drop(this, e.dataTransfer);
+    });
+
+    this.resizeObserver = new ResizeObserver(() => this.scheduleFit());
+    this.resizeObserver.observe(this.body);
+    this.updateHeader();
+  }
+
+  get group(): string {
+    return this.info?.groupAddress ?? this.profile.host;
+  }
+
+  /** xterm needs a laid-out element to measure fonts, so open lazily once the pane is placed. */
+  ensureOpened(useWebgl: boolean): void {
+    if (this.opened || !this.body.isConnected) return;
+    this.opened = true;
+    this.term.open(this.body);
+    if (useWebgl && webglInUse < MAX_WEBGL) {
+      try {
+        const gl = new WebglAddon();
+        gl.onContextLoss(() => this.dropWebgl());
+        this.term.loadAddon(gl);
+        this.webgl = gl;
+        webglInUse++;
+      } catch {
+        this.webgl = null; // no GPU: DOM renderer
+      }
+    }
+    this.scheduleFit();
+  }
+
+  /**
+   * Returns how long this terminal should wait before feeding xterm.js more output (0 = now).
+   * The app uses it for input priority: while you type in one pane, the others pause briefly.
+   */
+  static gate: (view: TermView) => number = () => 0;
+
+  /** Chunk size for feeding xterm.js: big for throughput, small for background panes while you type. */
+  static chunkFor: (view: TermView) => number = () => 256 * 1024;
+
+  private queue: string[] = [];
+  private writing = false;
+  private pumpTimer = 0;
+  private unacked = 0;
+
+  /**
+   * Output is fed to xterm.js in small chunks, the next only after the previous is parsed. So
+   * xterm never holds a big backlog: the gate can let another pane's echo through at once, and
+   * the host's flow control (acks) tracks what is really on screen.
+   */
+  write(data: string): void {
+    this.queue.push(data);
+    this.pump();
+  }
+
+  private pump(): void {
+    if (this.writing || this.queue.length === 0) return;
+    const wait = TermView.gate(this);
+    if (wait > 0) {
+      this.pumpTimer ||= window.setTimeout(() => {
+        this.pumpTimer = 0;
+        this.pump();
+      }, wait);
+      return;
+    }
+    const CHUNK = TermView.chunkFor(this);
+    let chunk = this.queue.shift()!;
+    if (chunk.length > CHUNK) {
+      let cut = CHUNK;
+      const c = chunk.charCodeAt(cut - 1);
+      if (c >= 0xd800 && c <= 0xdbff) cut--; // keep surrogate pairs together
+      this.queue.unshift(chunk.slice(cut));
+      chunk = chunk.slice(0, cut);
+    } else {
+      while (this.queue.length && chunk.length + this.queue[0].length <= CHUNK) chunk += this.queue.shift();
+    }
+    this.writing = true;
+    const id = this.info?.id;
+    this.term.write(chunk, () => {
+      this.writing = false;
+      this.unacked += chunk.length;
+      // Acks are batched: one message per 128K rendered, or when the queue runs dry.
+      if (id && (this.unacked >= 128 * 1024 || this.queue.length === 0)) {
+        sendAck(id, this.unacked);
+        this.unacked = 0;
+      }
+      this.pump();
+    });
+  }
+
+  writeNotice(text: string): void {
+    const b = this.term.buffer.active;
+    const atStart = b.baseY + b.cursorY === 0 && b.cursorX === 0;
+    this.term.write(`${atStart ? '' : '\r\n'}\x1b[2m${text}\x1b[0m\r\n`);
+  }
+
+  setState(state: TermState, message?: string): void {
+    this.state = state;
+    this.frame.dataset.state = state;
+    if (state === 'closed' && message) this.writeNotice(`[${message}] Press Enter to reconnect.`);
+    this.updateHeader();
+  }
+
+  setCwd(cwd: string): void {
+    this.cwd = cwd;
+    this.updateHeader();
+  }
+
+  /** Title as shown (the app numbers duplicates). */
+  displayTitle: string | null = null;
+
+  updateHeader(): void {
+    this.titleEl.textContent = this.displayTitle ?? this.title;
+    const addr = this.info?.groupAddress ?? this.profile.host;
+    this.metaEl.textContent = [addr, this.cwd && shortPath(this.cwd)].filter(Boolean).join(' · ');
+    this.metaEl.title = this.cwd ?? '';
+    this.frame.title = this.remoteTitle || `${this.profile.username}@${this.profile.host}`;
+    this.dotEl.style.background = groupColor(this.group);
+    this.frame.style.setProperty('--accent', groupColor(this.group));
+  }
+
+  scheduleFit(): void {
+    if (this.fitFrame) return;
+    this.fitFrame = requestAnimationFrame(() => {
+      this.fitFrame = 0;
+      this.fitNow();
+    });
+  }
+
+  fitNow(): void {
+    if (!this.opened || this.body.clientWidth < 20 || this.body.clientHeight < 20) return;
+    try {
+      this.fit.fit();
+    } catch {
+      /* renderer not ready yet */
+    }
+  }
+
+  /** Remote resizes are debounced: dragging a window must not flood the server with SIGWINCH. */
+  private scheduleResize(cols: number, rows: number): void {
+    clearTimeout(this.resizeTimer);
+    this.resizeTimer = window.setTimeout(() => this.sendSize(cols, rows), 60);
+  }
+
+  sendSize(cols = this.term.cols, rows = this.term.rows): void {
+    const key = `${cols}x${rows}`;
+    if (!this.info || this.state !== 'open' || key === this.sentSize) return;
+    this.sentSize = key;
+    sendResize(this.info.id, cols, rows);
+  }
+
+  resetSentSize(): void {
+    this.sentSize = '';
+  }
+
+  applySettings(s: Settings): void {
+    const o = this.term.options;
+    o.fontFamily = s.fontFamily;
+    o.fontSize = s.fontSize;
+    o.lineHeight = s.lineHeight;
+    o.cursorStyle = s.cursorStyle;
+    o.cursorBlink = s.cursorBlink;
+    o.scrollback = s.scrollback;
+    o.theme = themeFor(s);
+    this.scheduleFit();
+  }
+
+  focus(): void {
+    this.term.focus();
+  }
+
+  openSearch(): void {
+    if (this.searchBar) {
+      (this.searchBar.querySelector('input') as HTMLInputElement).select();
+      return;
+    }
+    const input = h('input', { class: 'input', placeholder: 'Find', spellcheck: 'false' });
+    const caseBox = h('input', { type: 'checkbox', title: 'Match case' });
+    const regexBox = h('input', { type: 'checkbox', title: 'Regular expression' });
+    const opts = () => ({
+      caseSensitive: caseBox.checked,
+      regex: regexBox.checked,
+      decorations: { matchOverviewRuler: '#e5c07b', activeMatchColorOverviewRuler: '#40c4a0', matchBackground: '#5a4a1a', activeMatchBackground: '#1f6f5a' },
+    });
+    const next = () => this.search.findNext(input.value, opts());
+    const prev = () => this.search.findPrevious(input.value, opts());
+    const close = () => {
+      this.search.clearDecorations();
+      this.searchBar?.remove();
+      this.searchBar = null;
+      this.term.focus();
+    };
+    input.addEventListener('input', next);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') (e.shiftKey ? prev : next)();
+      if (e.key === 'Escape') close();
+      e.stopPropagation();
+    });
+    this.searchBar = h('div', { class: 'search-bar' },
+      icon('search', 14), input,
+      h('label', { class: 'mini' }, caseBox, 'Aa'),
+      h('label', { class: 'mini' }, regexBox, '.*'),
+      iconButton('up', 'Previous (Shift+Enter)', prev),
+      iconButton('chevronDown', 'Next (Enter)', next),
+      iconButton('close', 'Close (Esc)', close));
+    this.body.append(this.searchBar);
+    input.focus();
+  }
+
+  private dropWebgl(): void {
+    if (!this.webgl) return;
+    this.webgl.dispose();
+    this.webgl = null;
+    webglInUse--;
+  }
+
+  dispose(): void {
+    this.resizeObserver.disconnect();
+    this.dropWebgl();
+    this.term.dispose();
+    this.frame.remove();
+  }
+}

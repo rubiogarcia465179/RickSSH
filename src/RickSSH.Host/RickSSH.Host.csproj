@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Platform-neutral app logic: the bridge between the web UI and the SSH engine.
+       Hosts (WPF on Windows, Photino on Linux/macOS) only provide an IHostPlatform. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>RickSSH.Host</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RickSSH.Core\RickSSH.Core.csproj" />
+  </ItemGroup>
+
+</Project>

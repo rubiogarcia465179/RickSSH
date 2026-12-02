@@ -1,0 +1,104 @@
+using System.Text;
+
+namespace RickSSH.Core.Terminal;
+
+/// <summary>
+/// Optional in-memory shell integration. After the first prompt, RickSSH types one line into the
+/// shell that makes it report its working directory (OSC 7) on every prompt, so dropped or pasted
+/// files land in the folder you are in. Nothing is written to the server's disk, the line starts
+/// with a space (kept out of history by the common HISTCONTROL=ignorespace/ignoreboth), and its
+/// echo is hidden by <see cref="ShellIntegrationFilter"/>.
+/// </summary>
+public static class ShellIntegration
+{
+    public const string ReadyMarker = "\u001b]777;rickssh-ready\u0007";
+
+    public static string BuildInjection(IReadOnlyDictionary<string, string>? environment, int? x11Display)
+    {
+        var sb = new StringBuilder(" ");
+        sb.Append("__rk_osc7(){ printf '\\033]7;file://%s%s\\033\\\\' \"${HOSTNAME:-$HOST}\" \"$PWD\"; };");
+        sb.Append(" if [ -n \"$ZSH_VERSION\" ]; then precmd_functions+=(__rk_osc7);");
+        sb.Append(" elif [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND=\"__rk_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; fi;");
+        if (x11Display is { } d)
+        {
+            sb.Append(" export DISPLAY=localhost:").Append(d).Append(".0;");
+        }
+
+        if (environment is not null)
+        {
+            foreach (var (k, v) in environment)
+            {
+                if (IsValidName(k))
+                {
+                    sb.Append(" export ").Append(k).Append('=').Append(Quote(v)).Append(';');
+                }
+            }
+        }
+
+        sb.Append(" printf '\\033]777;rickssh-ready\\007'\r");
+        return sb.ToString();
+    }
+
+    /// <summary>Auto mode: OpenSSH on a Unix-like server. Network gear and Windows shells are left alone.</summary>
+    public static bool AutoEnabled(string serverVersion) =>
+        serverVersion.Contains("OpenSSH", StringComparison.OrdinalIgnoreCase)
+        && !serverVersion.Contains("Windows", StringComparison.OrdinalIgnoreCase);
+
+    internal static string Quote(string v) => "'" + v.Replace("'", "'\\''") + "'";
+
+    private static bool IsValidName(string k) =>
+        k.Length > 0 && (char.IsAsciiLetter(k[0]) || k[0] == '_') && k.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+}
+
+/// <summary>Hides the injected line's echo: swallows output until the ready marker arrives.</summary>
+public sealed class ShellIntegrationFilter
+{
+    private const int MaxHeld = 64 * 1024;
+    private readonly StringBuilder _held = new();
+
+    public bool Swallowing { get; private set; }
+
+    public void BeginSwallow()
+    {
+        _held.Clear();
+        Swallowing = true;
+    }
+
+    /// <summary>Returns what should be shown now. <paramref name="completed"/> is true when the marker was seen.</summary>
+    public string Process(string chunk, out bool completed)
+    {
+        completed = false;
+        if (!Swallowing)
+        {
+            return chunk;
+        }
+
+        _held.Append(chunk);
+        var all = _held.ToString();
+        var i = all.IndexOf(ShellIntegration.ReadyMarker, StringComparison.Ordinal);
+        if (i < 0)
+        {
+            if (_held.Length > MaxHeld)
+            {
+                completed = true;
+                return Abort();
+            }
+
+            return "";
+        }
+
+        Swallowing = false;
+        completed = true;
+        _held.Clear();
+        // Wipe the prompt line that was on screen before the injection; the shell draws a new one.
+        return "\r\u001b[K" + all[(i + ShellIntegration.ReadyMarker.Length)..];
+    }
+
+    /// <summary>Marker never came (unsupported shell): drop the junk, keep the screen clean.</summary>
+    public string Abort()
+    {
+        Swallowing = false;
+        _held.Clear();
+        return "\r\u001b[K";
+    }
+}

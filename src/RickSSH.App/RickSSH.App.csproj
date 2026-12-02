@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>RickSSH</AssemblyName>
+    <RootNamespace>RickSSH.App</RootNamespace>
+    <ApplicationIcon>Assets\rickssh.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- Startup speed: precompiled native code + no runtime install needed on the PC. -->
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredCompilation>true</TieredCompilation>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RickSSH.Host\RickSSH.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\rickssh.ico" />
+    <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" LinkBase="wwwroot" />
+  </ItemGroup>
+
+  <!-- Builds the TypeScript UI into wwwroot when it is missing (build.ps1 / build.sh build it explicitly). -->
+  <Target Name="BuildWebUi" BeforeTargets="BeforeBuild" Condition="'$(SkipWebBuild)' != 'true' And !Exists('wwwroot\index.html')">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="..\..\web" Condition="!Exists('..\..\web\node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="..\..\web" />
+    <ItemGroup>
+      <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" LinkBase="wwwroot" Exclude="@(None)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web UI (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wwwroot
+          path: src/RickSSH.App/wwwroot
+
+  test:
+    name: .NET build and tests
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: wwwroot
+          path: src/RickSSH.App/wwwroot
+      - run: dotnet build RickSSH.sln -c Release -p:SkipWebBuild=true
+      - run: dotnet test tests/RickSSH.Core.Tests -c Release --no-build
+      - run: dotnet test tests/RickSSH.Host.Tests -c Release --no-build
+
+  publish:
+    name: Publish ${{ matrix.rid }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, project: src/RickSSH.App/RickSSH.App.csproj }
+          - { rid: win-arm64, os: windows-latest, project: src/RickSSH.App/RickSSH.App.csproj }
+          - { rid: linux-x64, os: ubuntu-latest, project: src/RickSSH.Desktop/RickSSH.Desktop.csproj }
+          - { rid: linux-arm64, os: ubuntu-latest, project: src/RickSSH.Desktop/RickSSH.Desktop.csproj }
+          - { rid: osx-x64, os: macos-latest, project: src/RickSSH.Desktop/RickSSH.Desktop.csproj }
+          - { rid: osx-arm64, os: macos-latest, project: src/RickSSH.Desktop/RickSSH.Desktop.csproj }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: wwwroot
+          path: src/RickSSH.App/wwwroot
+      - run: dotnet publish ${{ matrix.project }} -c Release -r ${{ matrix.rid }} -p:SkipWebBuild=true -p:PublishReadyToRun=false -o out/${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RickSSH-${{ matrix.rid }}
+          path: out/${{ matrix.rid }}
