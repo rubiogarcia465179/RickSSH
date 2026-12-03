@@ -4,6 +4,7 @@ import { clear, h } from '../dom';
 import { DEFAULT_SETTINGS, THEMES } from '../settings';
 import { ACTION_LABELS, DEFAULT_SHORTCUTS, comboFromEvent, conflicts, type ActionId } from '../shortcuts';
 import { modal, promptDialog, toast } from './dialogs';
+import { importMobaXterm } from './sidebar';
 
 export async function openSettingsDialog(app: App): Promise<void> {
   const s = structuredClone(app.settings);
@@ -62,7 +63,7 @@ export async function openSettingsDialog(app: App): Promise<void> {
       check(s.copyOnSelect, (v) => (s.copyOnSelect = v), 'Copy on select'),
       field('Right click', select(s.rightClick, [['menu', 'Show menu'], ['paste', 'Copy selection / paste (PuTTY style)']], (v) => (s.rightClick = v)))),
     h('section', {}, h('h3', {}, 'Startup'),
-      check(s.restoreSessions, (v) => (s.restoreSessions = v), 'Reopen the sessions that were open when RickSSH closed'),
+      check(s.restoreSessions, (v) => (s.restoreSessions = v), 'Reopen the sessions that were open when RickSSH closed (asks for any password that isn\'t saved)'),
       check(s.autoOpenFiles, (v) => (s.autoOpenFiles = v), 'Show the server\'s files next to the terminal when connected')),
     h('section', {}, h('h3', {}, 'VS Code'),
       field('VS Code executable (leave empty to find it automatically)', h('input', { class: 'input', value: s.codePath, placeholder: 'auto', onInput: (e: Event) => (s.codePath = (e.target as HTMLInputElement).value) })),
@@ -78,6 +79,7 @@ export async function openSettingsDialog(app: App): Promise<void> {
       h('div', { class: 'button-row' },
         h('button', { class: 'btn plain small', onClick: () => void exportSessions() }, 'Export sessions...'),
         h('button', { class: 'btn plain small', onClick: () => void importSessions() }, 'Import export file...'),
+        h('button', { class: 'btn plain small', onClick: async () => toast(await importMobaXterm()) }, 'Import from MobaXterm'),
         h('button', { class: 'btn plain small', onClick: async () => toast(`Imported ${await rpc<number>('profiles.importSshConfig')} host(s).`) }, 'Import ~/.ssh/config'))));
 
   const r = await modal('Settings', body, [

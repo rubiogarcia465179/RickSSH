@@ -23,6 +23,14 @@ export interface InitData {
   version: string;
 }
 
+/** "45 s", "12 min", "3 h 05 min". */
+function formatDuration(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
 export class App {
   doc: ProfileDoc;
   settings: Settings;
@@ -85,16 +93,25 @@ export class App {
     this.workspace.append(this.parking, this.stage);
     const main = h('div', { class: 'main' },
       h('div', { class: 'tabbar' }, this.tabsEl, this.tabTools, this.ipsEl),
-      h('div', { class: 'center' }, this.workspace, this.sftp.el),
+      h('div', { class: 'center' }, this.workspace,
+        h('div', { class: 'resizer files-resizer', title: 'Drag to resize the files panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragFiles(e), onDblclick: () => this.setFilesWidth(380) }),
+        this.sftp.el,
+        this.sftp.rail),
       this.multi.el,
       this.status);
-    root.append(h('div', { class: 'shell' }, this.sidebar.el, h('div', { class: 'resizer', onMousedown: (e: MouseEvent) => this.dragSidebar(e) }), main));
+    root.append(h('div', { class: 'shell' }, this.sidebar.el, h('div', { class: 'resizer', title: 'Drag to resize the sessions panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragSidebar(e), onDblclick: () => { this.settings.sidebarWidth = 260; document.querySelector<HTMLElement>('#app')!.style.setProperty('--sidebar-w', '260px'); this.saveSettingsSoon(); } }), main));
     root.style.setProperty('--sidebar-w', this.settings.sidebarWidth + 'px');
     root.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
 
     this.wireBridge();
     this.wireKeys();
     this.wireArrange();
+    this.tabsEl.addEventListener('wheel', (e) => {
+      if (this.tabsEl.scrollWidth > this.tabsEl.clientWidth) {
+        this.tabsEl.scrollLeft += e.deltaY || e.deltaX;
+        e.preventDefault();
+      }
+    }, { passive: false });
     // Input priority: while you type in one pane, the others wait up to 50 ms so your echo
     // is parsed and drawn first (they catch up right after).
     TermView.gate = (v) => (v !== this.typingIn && performance.now() < this.typingUntil ? this.typingUntil - performance.now() : 0);
@@ -112,6 +129,7 @@ export class App {
     if (this.settings.activeSpace && !this.doc.spaces.some((s) => s.id === this.settings.activeSpace)) this.settings.activeSpace = null;
 
     this.renderAll();
+    setInterval(() => this.active?.state === 'open' && this.renderStatus(), 30_000); // Keeps "Up" current
     if (this.settings.restoreSessions && !isDev) {
       for (const id of this.settings.openProfiles) {
         if (this.doc.sessions.some((s) => s.id === id)) void this.open(id, false, false);
@@ -155,6 +173,7 @@ export class App {
     });
     on('xfer', (p: TransferProgress) => {
       this.transfers.set(p.id, p);
+      this.sftp.noteTransfer(p);
       if (p.state === 'failed') toast(`${p.direction} of ${p.label} failed: ${p.error}`, 'error', 6000);
       if (p.state === 'done') {
         const where = p.destination.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
@@ -184,6 +203,7 @@ export class App {
       if (this.settings.activeSpace && !doc.spaces.some((s: { id: string }) => s.id === this.settings.activeSpace)) this.settings.activeSpace = null;
       this.sidebar.render();
       this.renderAll();
+      this.sftp.renderSessions();
     });
     onAsk(async (kind, data) => {
       if (kind === 'hostkey') return hostKeyDialog(data);
@@ -281,9 +301,12 @@ export class App {
       this.renderAll(); // the IP is known now, so split view can put it in the right group
       this.sidebar.render();
       if (this.settings.autoOpenFiles && !this.filesDismissed && !this.sftp.visible && this.roomForFiles()) {
-        this.sftp.show(true);
+        this.sftp.show(true, 'files');
         this.filesAuto = true;
+      } else if (this.sftp.visible && this.sftp.mode === 'sessions' && view === this.active) {
+        this.sftp.setMode('files'); // you just opened it from the list: show its files
       }
+      this.sftp.renderSessions();
       if (view === this.active) view.focus();
     } catch (e) {
       view.setState('closed', (e as Error).message);
@@ -392,14 +415,34 @@ export class App {
     vscode: (view) => void this.openVsCode(view),
   };
 
-  async openVsCode(view: TermView | null = this.active): Promise<void> {
+  /** VS Code Remote-SSH on the terminal's server, in <paramref name="folder"/> (default: the folder you are in). */
+  async openVsCode(view: TermView | null = this.active, folder?: string): Promise<void> {
     if (!view?.info || view.state !== 'open') return toast('Connect first, then open VS Code.', 'error');
     try {
-      const r = await rpc<{ folder: string }>('vscode.open', { term: view.info.id, codePath: this.settings.codePath || null });
+      const r = await rpc<{ folder: string }>('vscode.open', { term: view.info.id, folder: folder ?? this.sftp.dirFor(view) ?? null, codePath: this.settings.codePath || null });
       toast(`Opening ${r.folder} on ${view.profile.host} in VS Code…`, 'success');
     } catch (e) {
       toast((e as Error).message, 'error', 7000);
     }
+  }
+
+  /** Terminals currently visible on screen (all panes in split view, otherwise the one shown). */
+  panesOnScreen(): TermView[] {
+    if (this.viewMode === 'split' && !this.maximized) return this.visibleViews();
+    return this.active ? [this.active] : [];
+  }
+
+  /** From the sessions list: jump to the session if it is open (and show its files), else connect. */
+  async focusOrOpen(profileId: string): Promise<void> {
+    const open = this.views.filter((v) => v.profile.id === profileId);
+    const view = open.find((v) => v.state === 'open') ?? open[0];
+    if (view) {
+      if (this.settings.activeSpace !== null && view.profile.spaceId !== this.settings.activeSpace) this.setSpace(null);
+      this.setActive(view, true);
+      this.sftp.setMode('files');
+      return;
+    }
+    await this.open(profileId);
   }
 
   /** Opens the quick switcher; the chosen session lands next to <paramref name="near"/>. */
@@ -629,11 +672,11 @@ export class App {
 
   /** Terminals keep at least ~80 columns: the file panel only opens by itself when it fits. */
   private roomForFiles(): boolean {
-    const panes = this.viewMode === 'split' && !this.maximized ? this.visibleViews().length : 1;
-    // Width the terminals would have with the panel open (the panel may already be showing).
+    // With several sessions on screen the panel stays too (it shows the selected one's files);
+    // it only steps aside when the window is too narrow for the terminals.
     const panel = this.settings.sftpWidth;
     const withPanel = this.workspace.clientWidth - (this.sftp.visible ? 0 : panel);
-    return panes <= 2 && withPanel / panes > 600;
+    return withPanel > 520;
   }
 
   private cycleSpace(dir: number): void {
@@ -859,7 +902,8 @@ export class App {
     this.tabTools.append(
       iconButton(this.viewMode === 'split' ? 'tabs' : 'split', this.viewMode === 'split' ? `Tabs (${this.settings.shortcuts.toggleSplit})` : `Split view, grouped by IP (${this.settings.shortcuts.toggleSplit})`, () => this.setViewMode(this.viewMode === 'split' ? 'tabs' : 'split'), this.viewMode === 'split' ? 'on' : ''),
       iconButton('broadcast', `Multi-execution (${this.settings.shortcuts.toggleMultiExec})`, () => this.toggleMultiExec(), this.multiExecOpen ? 'on' : ''),
-      iconButton('files', `Files on the server (${this.settings.shortcuts.toggleSftp})`, () => this.toggleFiles(), this.sftp.visible ? 'on' : ''));
+      iconButton('code', `Open the current folder in Visual Studio Code (${this.settings.shortcuts.openVsCode})`, () => void this.openVsCode(), this.active?.state === 'open' ? '' : 'dim'),
+      iconButton('files', `Files and sessions panel (${this.settings.shortcuts.toggleSftp})`, () => this.toggleFiles(), this.sftp.visible ? 'on' : ''));
   }
 
   // ---------------------------------------------------------------- this PC's IPs (top right)
@@ -918,14 +962,24 @@ export class App {
     const v = this.active;
     if (v) {
       const stateText = { connecting: 'Connecting', open: 'Connected', closed: 'Disconnected' }[v.state];
+      const p = v.profile, info = v.info;
+      // The resolved address only adds something when the session uses a name, not an IP address.
+      const resolved = info?.groupAddress && info.groupAddress !== p.host ? info.groupAddress : null;
+      const server = info?.serverVersion?.replace(/^SSH-[\d.]+-/, '');
+      const detail = (label: string, value: string, title: string, cls = '') =>
+        h('span', { class: 'status-detail ' + cls, title }, h('span', { class: 'status-label' }, label), value);
       append(this.status,
         h('span', { class: 'status-state ' + v.state }, stateText),
-        h('span', {}, `${v.profile.username}@${v.profile.host}:${v.profile.port}`),
-        v.info ? h('span', { title: 'Split view group' }, v.info.groupAddress) : null,
-        v.info?.keyExchange ? h('span', { class: v.info.postQuantum ? 'pq' : '', title: `Key exchange ${v.info.keyExchange}${v.info.postQuantum ? ' (hybrid post-quantum: ML-KEM/NTRU Prime + X25519)' : ''}\nHost key ${v.info.hostKeyAlgorithm}\nCipher ${v.info.cipher}\n${v.info.serverVersion}` }, v.info.postQuantum ? 'PQ secure' : v.info.keyExchange) : null,
-        v.info?.cipher ? h('span', { title: v.info.serverVersion }, v.info.cipher) : null,
+        h('span', { title: 'User, server and port' }, `${p.username ? p.username + '@' : ''}${p.host}:${p.port}`),
+        resolved ? h('span', { title: `${p.host} resolves to this address` }, '→ ' + resolved) : null,
+        info?.keyExchange ? detail('KEX', info.keyExchange + (info.postQuantum ? ' (post-quantum)' : ''),
+          `Key exchange: ${info.keyExchange}${info.postQuantum ? '\nHybrid post-quantum: ML-KEM / NTRU Prime combined with X25519' : ''}`, info.postQuantum ? 'pq' : '') : null,
+        info?.cipher ? detail('Cipher', info.cipher, 'Encryption used for this connection') : null,
+        info?.hostKeyAlgorithm ? detail('Host key', info.hostKeyAlgorithm, "Type of the server's host key") : null,
+        server ? detail('Server', server, info!.serverVersion) : null,
+        v.state === 'open' && v.openedAt ? detail('Up', formatDuration(Date.now() - v.openedAt), 'Connected for') : null,
         v.cwd ? h('span', { class: 'mono', title: `Current folder: ${v.cwd}\nDropped and pasted files go here` }, shortPath(v.cwd)) : null,
-        v.info ? h('span', { title: v.info.shellIntegration ? 'Shell integration on: the app follows your current folder' : 'Shell integration off: drops go to the SFTP folder or home' }, v.info.shellIntegration ? 'folder tracking on' : 'folder tracking off') : null);
+        info ? h('span', { title: info.shellIntegration ? 'Shell integration on: the app follows your current folder' : 'Shell integration off: drops go to the SFTP folder or home' }, info.shellIntegration ? 'folder tracking on' : 'folder tracking off') : null);
     }
     this.status.append(h('span', { class: 'spacer' }));
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');
@@ -936,9 +990,33 @@ export class App {
     this.status.append(h('span', { class: 'muted' }, `RickSSH ${this.version}`));
   }
 
+  /** The files panel's width, keeping at least 320 pixels for the terminal. */
+  private setFilesWidth(width: number): void {
+    const room = this.workspace.clientWidth + (this.sftp.visible ? this.settings.sftpWidth : 0) - 320;
+    this.settings.sftpWidth = Math.round(Math.max(220, Math.min(width, Math.max(220, room))));
+    document.querySelector<HTMLElement>('#app')!.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
+    this.saveSettingsSoon();
+  }
+
+  private dragFiles(e: MouseEvent): void {
+    e.preventDefault();
+    const right = this.sftp.el.getBoundingClientRect().right;
+    document.body.classList.add('resizing');
+    const move = (m: MouseEvent) => this.setFilesWidth(right - m.clientX);
+    const up = () => {
+      document.body.classList.remove('resizing');
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  }
+
   private dragSidebar(e: MouseEvent): void {
     e.preventDefault();
     const root = document.documentElement.querySelector('#app') as HTMLElement;
+    document.body.classList.add('resizing');
+    document.addEventListener('mouseup', () => document.body.classList.remove('resizing'), { once: true });
     const move = (m: MouseEvent) => {
       this.settings.sidebarWidth = Math.min(600, Math.max(160, m.clientX));
       root.style.setProperty('--sidebar-w', this.settings.sidebarWidth + 'px');

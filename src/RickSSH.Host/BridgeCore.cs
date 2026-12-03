@@ -256,6 +256,18 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 }
 
                 return null;
+            case "profiles.importMobaXterm":
+            {
+                // -1: MobaXterm's settings weren't found. Otherwise, how many sessions were added.
+                var ini = MobaXtermImporter.FindSettingsFile();
+                if (ini is null)
+                {
+                    return -1;
+                }
+
+                var found = MobaXtermImporter.Parse(await File.ReadAllTextAsync(ini));
+                return _s.Profiles.ImportTree(found.Sessions.Select(e => (e.Session, e.Folder)));
+            }
             case "profiles.importSshConfig":
                 var cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config");
                 return File.Exists(cfg) ? _s.Profiles.AddMany(SshConfigImporter.Parse(await File.ReadAllTextAsync(cfg)), "Imported (ssh config)") : 0;
@@ -308,7 +320,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "vscode.open":
             {
                 var term = Term(p);
-                var folder = term.Cwd ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
+                var folder = OptStr(p, "folder") ?? term.Cwd ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
                 var profile = _s.Profiles.Get(term.Connection.Profile.Id) ?? term.Connection.Profile;
                 VsCodeLauncher.Open(profile, folder, _ui.OsName, OptStr(p, "codePath"));
                 return new { folder, found = true };

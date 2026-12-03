@@ -463,6 +463,58 @@ public sealed class ProfileStore
         return list.Count;
     }
 
+    /// <summary>
+    /// Adds imported sessions with the same folder structure they had, such as MobaXterm's. Folder paths use "\" or
+    /// "/", and null means the top level. A session that matches an existing one's name, host, port and username is
+    /// skipped, so importing twice doesn't create duplicates. Returns how many were added.
+    /// </summary>
+    public int ImportTree(IEnumerable<(SessionProfile Session, string? Folder)> items)
+    {
+        var added = 0;
+        lock (_gate)
+        {
+            foreach (var (session, folderPath) in items)
+            {
+                if (_doc.Sessions.Any(x => x.Name == session.Name && x.Host == session.Host && x.Port == session.Port && x.Username == session.Username))
+                {
+                    continue;
+                }
+
+                string? folderId = null;
+                foreach (var part in (folderPath ?? "").Split('\\', '/').Select(p => p.Trim()).Where(p => p.Length > 0))
+                {
+                    var parentId = folderId;
+                    var folder = _doc.Folders.FirstOrDefault(f => f.ParentId == parentId && f.Name == part);
+                    if (folder is null)
+                    {
+                        folder = new SessionFolder { Name = part, ParentId = parentId };
+                        _doc.Folders.Add(folder);
+                    }
+
+                    folderId = folder.Id;
+                }
+
+                var copy = Clone(session);
+                copy.FolderId = folderId;
+                copy.SpaceId = null;
+                _doc.Sessions.Add(copy);
+                added++;
+            }
+
+            if (added > 0)
+            {
+                SaveLocked();
+            }
+        }
+
+        if (added > 0)
+        {
+            Changed?.Invoke();
+        }
+
+        return added;
+    }
+
     private void MutateSession(string id, Action<SessionProfile> change)
     {
         lock (_gate)

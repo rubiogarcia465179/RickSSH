@@ -294,6 +294,21 @@ How the dropped files reach the engine depends on the platform, because a web pa
 | Linux (file managers) | The drop also carries `text/uri-list` (`file://` paths) | Native disk → SFTP |
 | macOS / other | The UI streams the files' bytes in 1 MiB chunks to a temp folder (folders included), then uploads | Fast, one extra local copy |
 
+The right panel (`web/src/ui/sftp.ts`) has three views: **Files**, **Sessions** and **Transfers**. Files is bound to the *active* terminal:
+
+```mermaid
+flowchart LR
+    P1["click a pane"] --> A["App.setActive(view)"]
+    C["click a chip<br/>(one per pane on screen)"] --> A
+    S["click a session<br/>in the Sessions view"] --> F{"open?"}
+    F -->|yes| A
+    F -->|no| O["App.open → connect"] --> A
+    A --> B["panel.bind(view)"]
+    B --> D["folder = that view's remembered folder<br/>else its shell folder (OSC 7) else home"]
+    D --> L["sftp.list over that server's SFTP connection"]
+    L --> V["file list + 'Open in Visual Studio Code'<br/>(selected folder, else the folder shown)"]
+```
+
 Downloads: double-click a file (→ Downloads), right-click › *Download to…*, or **Copy to clipboard** (downloads to a temp folder and puts the files on the system clipboard, ready to paste in Explorer/Finder/Files).
 
 ## 10. Folder tracking (shell integration)

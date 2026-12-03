@@ -56,6 +56,8 @@ export class TermView {
   readonly search = new SearchAddon();
   info: TerminalInfo | null = null;
   state: TermState = 'connecting';
+  /** When this terminal last connected, for the status bar. */
+  openedAt?: number;
   title: string;
   customTitle = false;
   remoteTitle = '';
@@ -264,6 +266,7 @@ export class TermView {
   }
 
   setState(state: TermState, message?: string): void {
+    if (state === 'open' && this.state !== 'open') this.openedAt = Date.now();
     this.state = state;
     this.frame.dataset.state = state;
     if (state === 'closed' && message) this.writeNotice(`[${message}] Press Enter to reconnect.`);

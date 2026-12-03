@@ -31,7 +31,13 @@ input, select, textarea { font: inherit; user-select: text; }
 
 /* ---------- shell layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-w, 260px) 4px 1fr; height: 100%; }
-.resizer { cursor: col-resize; background: var(--bg); border-right: 1px solid var(--line); }
+.resizer { position: relative; cursor: col-resize; background: var(--bg); border-right: 1px solid var(--line); }
+/* A wider invisible grab area, so the edge is easy to catch */
+.resizer::after { content: ''; position: absolute; inset: 0 -4px; z-index: 5; }
+.files-resizer { flex: 0 0 4px; border-right: 0; border-left: 1px solid var(--line); }
+.files-resizer:has(+ .sftp[hidden]) { display: none; }
+body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
+body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 .resizer:hover { background: var(--accent-2); }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .center { flex: 1; display: flex; min-height: 0; }
@@ -133,7 +139,7 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .empty-card h1 { color: var(--accent); font-weight: 600; margin: 0 0 6px; }
 
 /* ---------- SFTP */
-.sftp { width: var(--sftp-w, 380px); display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg-1); min-height: 0; }
+.sftp { width: var(--sftp-w, 380px); flex: none; display: flex; flex-direction: column; background: var(--bg-1); min-height: 0; }
 .sftp[hidden] { display: none; }
 .sftp-toolbar { display: flex; align-items: center; gap: 2px; padding: 4px 6px; }
 .sftp-path { padding: 0 6px 6px; }
@@ -252,7 +258,9 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .ip-kind { font: 10px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .ip.vpn .ip-kind { color: var(--warn); }
 
-.statusbar .pq { color: var(--ok); font-weight: 600; }
+.statusbar .pq { color: var(--ok); }
+.status-label { color: var(--muted); opacity: 0.75; margin-right: 4px; }
+.status-detail { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- arranging panes */
 .pane-header { cursor: grab; }
@@ -295,9 +303,62 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 
 /* Tabs shrink to fit before they scroll, so every open terminal stays visible. */
 .tab { flex: 0 1 200px; min-width: 84px; }
-.tabs { scrollbar-width: thin; }
+.tabs { scrollbar-width: none; }
 
 /* Tab titles win over the tool chips: tabs keep a readable width, chips scroll instead. */
 .tab { min-width: 118px; }
 .tab-tools { max-width: 38%; }
 .btn { white-space: nowrap; }
+
+/* ---------- right panel: Files · Sessions · Transfers */
+.panel-modes { display: flex; align-items: center; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); }
+.panel-mode { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); padding: 6px 10px 7px; border-radius: var(--radius) var(--radius) 0 0; cursor: pointer; font-size: 12.5px; }
+.panel-mode:hover { color: var(--text); background: var(--bg-2); }
+.panel-mode.on { color: var(--text); background: var(--bg); box-shadow: inset 0 -2px 0 var(--accent); }
+.badge-count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent-2); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.panel-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.panel-view[hidden] { display: none; }
+.session-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 8px 2px; }
+.session-switcher.solo { flex-wrap: nowrap; gap: 10px; }
+.switch-label { color: var(--muted); font-size: 11px; margin-right: 2px; }
+.switch-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; border: 1px solid var(--line); background: var(--bg-2); color: var(--muted); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switch-chip:hover { color: var(--text); }
+.switch-chip.on { color: var(--text); border-color: var(--chip); box-shadow: 0 0 0 1px var(--chip) inset; background: var(--bg-3); }
+.switch-chip.off { opacity: 0.55; }
+.back-link { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 2px 0; font-size: 12.5px; white-space: nowrap; }
+.back-link:hover { text-decoration: underline; }
+.switch-current { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.switch-current .muted { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.crumbs { display: flex; align-items: center; gap: 1px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-height: 30px; cursor: text; font-family: var(--mono); font-size: 12px; }
+.crumb { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 1px 3px; border-radius: 3px; font: inherit; flex: none; }
+.crumb:hover { color: var(--text); background: var(--bg-3); }
+.crumb.current { color: var(--text); font-weight: 600; }
+.crumb-sep { color: var(--line); flex: none; }
+.file-actions { border-top: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.file-actions:empty { display: none; }
+.vscode-btn { justify-content: flex-start; width: 100%; padding: 8px 12px; }
+.vscode-folder { margin-left: auto; opacity: 0.8; font-family: var(--mono); font-size: 11.5px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.file-actions-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.panel-search { display: flex; align-items: center; gap: 6px; margin: 8px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
+.panel-search .input { border: 0; background: transparent; padding: 6px 0; }
+.panel-sessions { flex: 1; overflow: auto; padding: 0 6px 8px; }
+.panel-group { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 10px 6px 4px; }
+.panel-session { width: 100%; display: grid; grid-template-columns: 8px 16px auto 1fr auto; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.panel-session:hover { background: var(--bg-2); }
+.panel-session .live-dot { width: 7px; height: 7px; border-radius: 50%; margin: 0; }
+.panel-session.live .live-dot { background: var(--ok); }
+.panel-session svg { color: var(--muted); }
+.ps-name { font-weight: 600; white-space: nowrap; }
+.ps-host { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-action { color: var(--accent); font-size: 11px; opacity: 0; }
+.panel-session:hover .ps-action, .panel-session.live .ps-action { opacity: 1; }
+.panel-session.live .ps-action { color: var(--ok); }
+.panel-footer { border-top: 1px solid var(--line); padding: 8px; }
+.transfers-view .transfers { border-top: 0; max-height: none; flex: 1; }
+.transfers-view .transfers:empty { display: block; }
+.side-rail { flex: 0 0 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; background: var(--bg-1); border-left: 1px solid var(--line); }
+.side-rail[hidden] { display: none; }
+.rail-btn { position: relative; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); cursor: pointer; }
+.rail-btn:hover { background: var(--bg-3); color: var(--text); }
+.rail-btn .badge-count { position: absolute; top: -2px; right: -4px; }
+.icon-btn.dim { opacity: 0.4; }

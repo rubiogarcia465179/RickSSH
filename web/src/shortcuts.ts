@@ -34,7 +34,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   paste: 'Paste (text or files)',
   find: 'Find in terminal',
   toggleSplit: 'Toggle split view',
-  toggleSftp: 'Toggle SFTP browser',
+  toggleSftp: 'Show / hide the files panel (right)',
   toggleMultiExec: 'Toggle multi-execution',
   closeTab: 'Close tab',
   duplicateTab: 'Duplicate tab',
@@ -63,7 +63,7 @@ export const DEFAULT_SHORTCUTS: Record<ActionId, string> = {
   paste: 'Ctrl+Shift+V',
   find: 'Ctrl+Shift+F',
   toggleSplit: 'Ctrl+Shift+D',
-  toggleSftp: 'Ctrl+Shift+S',
+  toggleSftp: 'Ctrl+B', // Like the side bar in VS Code. Ctrl+B then no longer reaches the terminal (tmux, readline)
   toggleMultiExec: 'Ctrl+Shift+M',
   closeTab: 'Ctrl+Shift+W',
   duplicateTab: 'Ctrl+Shift+T',

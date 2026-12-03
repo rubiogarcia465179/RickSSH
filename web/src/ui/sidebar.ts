@@ -185,6 +185,7 @@ export class Sidebar {
       this.tree.append(h('div', { class: 'tree-empty' },
         h('p', {}, this.filter ? 'No matching sessions.' : name ? `No sessions in "${name}" yet. Create one, or drag sessions onto this tab.` : 'No saved sessions yet.'),
         this.filter ? null : h('button', { class: 'btn primary small', onClick: () => void this.app.newSession() }, 'New session'),
+        this.filter || name ? null : h('button', { class: 'btn plain small', onClick: () => void this.importMobaXterm() }, 'Import from MobaXterm'),
         this.filter || name ? null : h('button', { class: 'btn plain small', onClick: () => void this.importSshConfig() }, 'Import ~/.ssh/config')));
     }
   }
@@ -427,12 +428,25 @@ export class Sidebar {
     toast(n ? `Imported ${n} host(s) from ~/.ssh/config.` : 'No hosts found in ~/.ssh/config.');
   }
 
+  private async importMobaXterm(): Promise<void> {
+    toast(await importMobaXterm());
+  }
+
   private importMenu(e: MouseEvent): void {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     contextMenu(r.left, r.bottom + 4, [
+      { label: 'Import sessions from MobaXterm', action: () => void this.importMobaXterm() },
       { label: 'Import hosts from ~/.ssh/config', action: () => void this.importSshConfig() },
       { label: 'Import a RickSSH export file...', action: () => void importSessions() },
       { label: 'Export sessions...', action: () => void exportSessions() },
     ]);
   }
+}
+
+/** Imports MobaXterm's saved SSH sessions with their folders, and returns a message for the user. */
+export async function importMobaXterm(): Promise<string> {
+  const n = await rpc<number>('profiles.importMobaXterm');
+  if (n < 0) return "MobaXterm's saved sessions weren't found on this PC.";
+  if (n === 0) return 'No new sessions: everything from MobaXterm is already here.';
+  return `Imported ${n} session(s) from MobaXterm, in the same folders. Passwords aren't imported: you'll be asked once and can save them.`;
 }

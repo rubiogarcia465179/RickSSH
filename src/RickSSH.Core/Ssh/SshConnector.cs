@@ -310,15 +310,31 @@ public sealed class SshConnector
         }
 
         // Many servers only offer keyboard-interactive for passwords (PAM). Answer password-looking
-        // prompts with the saved password and ask the user for anything else (OTP codes).
+        // prompts with the saved password and ask the user for anything else (OTP codes). A password typed here
+        // is kept for this connection, so the file browser and reconnects don't ask again, and it's saved if
+        // the user chose to after the login works.
         var kbd = new KeyboardInteractiveAuthenticationMethod(p.Username);
         kbd.AuthenticationPrompt += (_, e) =>
         {
             foreach (var prompt in e.Prompts)
             {
-                if (s.Password is not null && prompt.Request.Contains("assword", StringComparison.OrdinalIgnoreCase))
+                var isPassword = prompt.Request.Contains("assword", StringComparison.OrdinalIgnoreCase);
+                if (isPassword && s.Password is not null)
                 {
                     prompt.Response = s.Password;
+                    continue;
+                }
+
+                if (isPassword)
+                {
+                    var typed = _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: true).GetAwaiter().GetResult();
+                    if (typed is not null)
+                    {
+                        s.Password = typed.Value;
+                        s.SavePassword = typed.Save;
+                    }
+
+                    prompt.Response = typed?.Value ?? "";
                     continue;
                 }
 

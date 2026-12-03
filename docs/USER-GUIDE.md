@@ -5,7 +5,7 @@
 - [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
 - [4. Connect](#4-connect)
 - [5. Many terminals: tabs and split view](#5-many-terminals-tabs-and-split-view)
-- [6. Files: browse, upload, download](#6-files-browse-upload-download)
+- [6. The right panel: Files, Sessions, Transfers](#6-the-right-panel-files-sessions-transfers)
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
 - [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
@@ -125,21 +125,42 @@ Every terminal is a tab. Toggle **split view** with the button at the top right 
 
 Pane buttons (visible on hover and on the active pane): duplicate, open another session, VS Code, files, maximize, close. **Ctrl+Tab** / **Alt+Shift+→** move between tabs / panes.
 
-## 6. Files: browse, upload, download
+## 6. The right panel: Files, Sessions, Transfers
 
-![File browser next to the terminal](screenshots/files.png)
+![One session: its files, a link back to the sessions list, and the VS Code button](screenshots/panel-single.png)
 
-When you connect, the server's files appear next to the terminal (when there is room) and **follow your `cd`**. Toggle with the file button or **Ctrl+Shift+S**.
+The panel on the right has three views, as tabs at its top:
+
+| View | What it shows |
+|---|---|
+| **Files** (default when a session is open) | The files of the session's server, **following your `cd`** in the terminal (untick *follow terminal* to browse freely). |
+| **Sessions** | All saved sessions of the current session tab, grouped by folder, with a search box. Click one: if it is open you jump to it and see its files; if not, it connects. |
+| **Transfers** | Uploads and downloads in progress (with cancel) and the recent ones. A badge counts running transfers. |
+
+**One session on screen:** the Files view shows that server, with **‹ Sessions** at the top to go back to the list of saved sessions.
+
+**Several sessions on screen (split view):** a row of chips, *Files of web-01 · web-02 · api-01 · db-01*, appears at the top, in the same colours as the panes. Click a chip, or simply click in a pane, and the panel shows that session's files. Each session remembers its own folder.
+
+![Several sessions: the chips choose whose files are shown](screenshots/panel-split.png)
+
+Show or hide the panel with **Ctrl+B** or the panel button at the top right. When it is hidden, a slim rail with the three icons stays on the right edge, so it is always one click away. Drag the panel's left edge to resize it (double-click to reset); the sessions panel on the left works the same way.
+
+![Panel hidden: the rail on the right edge](screenshots/panel-rail.png)
+
+**Working with files:**
 
 | To | Do |
 |---|---|
+| Go somewhere | Double-click folders, click a folder name in the path bar, use ↑ (parent) and ⌂ (home), or click empty space in the path bar and type a path |
 | Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Or the upload button. |
 | Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
-| Download | Double-click a file (→ Downloads), or right-click › *Download to…* |
-| Download to the clipboard | Right-click › *Copy to Windows clipboard* (or **Ctrl+C** in the list), then paste in Explorer. |
+| Download | Double-click a file (→ Downloads), select files and click **Download**, or right-click › *Download to…* |
+| Download to the clipboard | Right-click › *Copy to clipboard* (or **Ctrl+C** in the list), then paste in Explorer/Finder. |
 | Manage | Right-click: rename (F2), delete (Del), new folder, copy path, *cd here in the terminal* |
 
-Progress shows in the status bar and at the bottom of the file panel; a short message confirms each transfer. Several files transfer in parallel.
+The bar at the bottom of the Files view always offers **Open in Visual Studio Code**, **cd here** and **Copy path** for the selected folder, or for the folder shown when nothing is selected.
+
+![The Sessions view](screenshots/panel-sessions.png)
 
 ## 7. Copy and paste
 
@@ -157,7 +178,9 @@ Progress shows in the status bar and at the bottom of the file panel; a short me
 
 ## 9. Open the folder in VS Code
 
-Click **</>** on a pane (or **Ctrl+Shift+E**): VS Code opens with **Remote - SSH** on the same server, **in the folder you are in**, ready to edit, run and commit.
+The quickest way: in the **Files** view, select a folder (or just browse to it) and click **Open in Visual Studio Code** at the bottom. The button shows which folder it will open. VS Code starts with **Remote - SSH** on that server, in that folder, ready to edit, run and commit.
+
+Other ways: right-click a folder › *Open in Visual Studio Code*; the **</>** button at the top right (opens the folder you are in); **</>** on a pane in split view; or **Ctrl+Shift+E**.
 
 Needs: VS Code with the *Remote - SSH* extension. VS Code makes its own SSH connection: keys in `~/.ssh` (or your ssh-agent) work without prompts; otherwise VS Code asks for the password. Sessions that use a RickSSH gateway need that gateway in your `~/.ssh/config` for VS Code. If VS Code is installed in an unusual place, set its path in Settings.
 
@@ -218,7 +241,7 @@ Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder 
 | Duplicate terminal | Ctrl+Shift+T |
 | Close terminal | Ctrl+Shift+W |
 | Rename tab | F2 |
-| File browser | Ctrl+Shift+S |
+| Files panel (show / hide) | Ctrl+B |
 | Multi-execution | Ctrl+Shift+M |
 | Tunnels | Ctrl+Shift+U |
 | Open folder in VS Code | Ctrl+Shift+E |
@@ -239,3 +262,31 @@ All of them can be changed in Settings.
 | VS Code does not open | Install VS Code and the *Remote - SSH* extension, or set its path in Settings. |
 | Linux: blank window | Install WebKitGTK: `sudo apt install libwebkit2gtk-4.1-0`. |
 | Linux: paste of files does nothing | Install `wl-clipboard` (Wayland) or `xclip` (X11). |
+
+## Importing from MobaXterm
+
+Open the **⋯** menu above the session list, or **Settings**, and choose **Import sessions from MobaXterm**. RickSSH
+reads MobaXterm's saved sessions from `%APPDATA%\MobaXterm\MobaXterm.ini`, or `Documents\MobaXterm`, whichever is
+newer, without changing anything there.
+
+- **Kept:** each SSH session's name, host, port, username, private key and startup command, in the **same folders as
+  in MobaXterm**. Importing again only adds sessions that aren't already there.
+- **Not imported:**
+  - **Passwords**, which MobaXterm protects with its master password. RickSSH asks for each one the first time and
+    offers to save it.
+  - **Non-SSH sessions**, such as VNC or RDP.
+  - **MobaXterm's X11 setting**, because RickSSH has no built-in X server.
+- **Missing keys and usernames:** if a key file has moved, or MobaXterm had no username, the session's notes say so.
+
+## Should I save passwords?
+
+RickSSH asks for a password only when you open a session, and doesn't save it unless you tick **Save it**. If you do, RickSSH stores it
+encrypted with Windows' own protection (DPAPI) for your Windows account. It's never stored in `sessions.json`.
+
+| Choice | Good for | Trade-off |
+|---|---|---|
+| **Key pair (best)** | Servers you use often | Most secure and no typing. Use an Ed25519 key with a passphrase, and save the passphrase |
+| **Saved password** | A personal PC that only you use | Anyone using your unlocked Windows account can connect |
+| **Type it each time** | Shared PCs, and very sensitive servers | Safest for a password, but less convenient |
+
+Avoid using the same password on several servers. Turn off password login on a server once a key works.

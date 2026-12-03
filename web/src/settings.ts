@@ -26,6 +26,8 @@ export interface Settings {
   /** Open the file browser automatically when a connection is active. */
   autoOpenFiles: boolean;
   restoreSessions: boolean;
+  /** 2: files panel on Ctrl+B, and sessions not reopened at startup unless turned on again. */
+  version: number;
   openProfiles: string[];
   sidebarWidth: number;
   sftpWidth: number;
@@ -51,7 +53,8 @@ export const DEFAULT_SETTINGS: Settings = {
   codePath: '',
   activeSpace: null,
   autoOpenFiles: true,
-  restoreSessions: true,
+  restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
+  version: 2,
   openProfiles: [],
   sidebarWidth: 260,
   sftpWidth: 380,
@@ -62,7 +65,15 @@ export function parseSettings(json: string | null): Settings {
   if (!json) return structuredClone(DEFAULT_SETTINGS);
   try {
     const raw = JSON.parse(json) as Partial<Settings>;
-    return { ...structuredClone(DEFAULT_SETTINGS), ...raw, shortcuts: { ...DEFAULT_SHORTCUTS, ...(raw.shortcuts ?? {}) } };
+    const settings = { ...structuredClone(DEFAULT_SETTINGS), ...raw, shortcuts: { ...DEFAULT_SHORTCUTS, ...(raw.shortcuts ?? {}) } };
+    if ((raw.version ?? 1) < 2) {
+      // The files panel moved to Ctrl+B. A shortcut the user chose is kept.
+      if (raw.shortcuts?.toggleSftp === 'Ctrl+Shift+S') settings.shortcuts.toggleSftp = 'Ctrl+B';
+      // Reconnecting at startup asked for passwords before any session was opened.
+      settings.restoreSessions = false;
+      settings.version = 2;
+    }
+    return settings;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }

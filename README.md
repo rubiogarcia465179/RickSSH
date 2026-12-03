@@ -22,10 +22,10 @@ Windows (x64 · ARM64) · Ubuntu (x64 · ARM64) · macOS (Intel · Apple Silicon
 | **One double-click to connect** | Passwords, key passphrases and private keys are stored encrypted (Windows DPAPI, macOS Keychain, Linux Secret Service). Saved = no prompts. |
 | **Tabs and split view** | Every connection is a tab. Split view shows them all, **grouped automatically by server IP**. Add, duplicate or close panes at any time; the layout re-flows without restarting anything. |
 | **Arrange by drag and drop** | Drag a pane by its title bar, a server group by its header, a tab in the tab bar, or a session from the sidebar onto the screen. *Free layout* lifts the grouping. |
-| **Files** | The server's files open next to the terminal and follow your `cd`. Right-click to download, drag files in to upload. Drop files on a terminal or press **Ctrl+V** with files (or a screenshot) on the clipboard: they land in the folder you are in. |
+| **Files** | A right panel with **Files · Sessions · Transfers**. Files follows your `cd`; with several sessions on screen, chips pick whose files you see. Right-click to download, drag files in to upload. Drop files on a terminal or press **Ctrl+V** with files (or a screenshot) on the clipboard: they land in the folder you are in. |
 | **Multi-execution** | Run a command on many terminals at once, or mirror live typing to all selected ones. |
 | **Tunnels** | Local (-L), remote (-R) and dynamic SOCKS (-D), saved per session or started live. X11 forwarding. Jump hosts (chains allowed). |
-| **VS Code** | One button opens VS Code Remote-SSH on the same server, in the folder you are in. |
+| **VS Code** | Select a folder in Files and click **Open in Visual Studio Code**: VS Code Remote-SSH opens on that server, in that folder. |
 | **Your IPs** | This computer's addresses (LAN, Wi-Fi, VPN) in the top-right corner, click to copy. |
 | **Terminal** | GPU-rendered (xterm.js WebGL), themes, fonts, search, configurable shortcuts, copy-on-select, OSC 52 clipboard, Unicode 11. |
 
