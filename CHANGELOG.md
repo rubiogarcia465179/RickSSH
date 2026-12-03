@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Pasting looks finished at once:** bash 5.1+ and zsh 5.1+ (Ubuntu 22.04+, macOS) kept pasted text highlighted
+  until the next key press, so the terminal looked stuck. Shell integration now turns that highlight off
+  (`enable-active-region off`, `zle_highlight+=(paste:none)`), in the shell's memory only. Bracketed paste stays on,
+  so a pasted command still waits for Enter.
 - **Password logins that failed with "Permission denied (publickey)":** *Automatic* sessions also tried the default
   keys in `~/.ssh` and only used a password when one was saved, so servers that allow just `publickey,password`
   (Ubuntu 22.04+, many others) refused the key and the login ended before the password was asked. Now only the key

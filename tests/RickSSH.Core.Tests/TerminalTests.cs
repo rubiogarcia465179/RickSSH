@@ -70,6 +70,14 @@ public class TerminalTests
         Assert.DoesNotContain("bad name", s);
     }
 
+    [Fact]
+    public void Pasted_text_is_not_left_highlighted()
+    {
+        var s = ShellIntegration.BuildInjection(null, null);
+        Assert.Contains("zle_highlight+=(paste:none);", s);
+        Assert.Contains("bind 'set enable-active-region off' 2>/dev/null;", s);
+    }
+
     [Theory]
     [InlineData("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13", true)]
     [InlineData("SSH-2.0-OpenSSH_for_Windows_9.5", false)]

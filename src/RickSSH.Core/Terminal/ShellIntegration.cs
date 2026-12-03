@@ -8,6 +8,9 @@ namespace RickSSH.Core.Terminal;
 /// files land in the folder you are in. Nothing is written to the server's disk, the line starts
 /// with a space (kept out of history by the common HISTCONTROL=ignorespace/ignoreboth), and its
 /// echo is hidden by <see cref="ShellIntegrationFilter"/>.
+/// <para>It also stops bash 5.1+ and zsh 5.1+ from highlighting pasted text until the next key press, so a
+/// paste looks finished at once (bash: <c>enable-active-region off</c>; zsh: <c>zle_highlight+=(paste:none)</c>).
+/// Bracketed paste itself stays on, so a pasted command still doesn't run until Enter.</para>
 /// </summary>
 public static class ShellIntegration
 {
@@ -28,13 +31,14 @@ public static class ShellIntegration
     {
         var sb = new StringBuilder(" ");
         sb.Append("__rk_osc7(){ printf '\\033]7;file://%s%s\\033\\\\' \"${HOSTNAME:-$HOST}\" \"$PWD\"; };");
-        sb.Append(" if [ -n \"$ZSH_VERSION\" ]; then precmd_functions+=(__rk_osc7);");
+        sb.Append(" if [ -n \"$ZSH_VERSION\" ]; then precmd_functions+=(__rk_osc7); zle_highlight+=(paste:none);");
         if (colorPrompt)
         {
             sb.Append(" case \"$PROMPT\" in *%F*|*%K*|*'%{'*|*$'\\e'*) ;; *) PROMPT='").Append(ZshColorPrompt).Append("';; esac;");
         }
 
         sb.Append(" elif [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND=\"__rk_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\";");
+        sb.Append(" bind 'set enable-active-region off' 2>/dev/null;");
         if (colorPrompt)
         {
             sb.Append(" case \"$PS1\" in *'\\['*|*'\\e'*|*'\\033'*|*$'\\e'*) ;; *) PS1='").Append(BashColorPrompt).Append("';; esac;");
