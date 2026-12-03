@@ -48,7 +48,7 @@ public sealed class SessionManager : IDisposable
         public int Refs;
     }
 
-    public async Task<TerminalInfo> OpenTerminalAsync(string profileId, int cols, int rows, bool forceNewConnection, CancellationToken ct)
+    public async Task<TerminalInfo> OpenTerminalAsync(string profileId, int cols, int rows, bool forceNewConnection, CancellationToken ct, bool colorPrompt = false)
     {
         var profile = _store.Get(profileId) ?? throw new KeyNotFoundException("Session not found.");
         var fresh = forceNewConnection || profile.Advanced.AlwaysNewConnection;
@@ -58,14 +58,14 @@ public sealed class SessionManager : IDisposable
         TerminalSession term;
         try
         {
-            term = Create(id, conn, cols, rows);
+            term = Create(id, conn, cols, rows, colorPrompt);
         }
         catch when (!fresh)
         {
             // Typically the server's MaxSessions limit on a shared connection: use a new one.
             Release(key);
             (key, conn) = await AcquireAsync(profile, true, ct).ConfigureAwait(false);
-            term = Create(id, conn, cols, rows);
+            term = Create(id, conn, cols, rows, colorPrompt);
         }
 
         _terminalPool[id] = key;
@@ -75,11 +75,11 @@ public sealed class SessionManager : IDisposable
             kex, conn.HostKeyAlgorithm, kex.StartsWith("mlkem", StringComparison.Ordinal) || kex.StartsWith("sntrup", StringComparison.Ordinal), term.ShellIntegrationActive);
     }
 
-    private TerminalSession Create(string id, SshConnection conn, int cols, int rows)
+    private TerminalSession Create(string id, SshConnection conn, int cols, int rows, bool colorPrompt)
     {
         var mode = conn.Profile.Advanced.ShellIntegration;
         var integrate = mode == ShellIntegrationMode.On || (mode == ShellIntegrationMode.Auto && ShellIntegration.AutoEnabled(conn.ServerVersion));
-        return new TerminalSession(id, conn, cols, rows, _sink, integrate);
+        return new TerminalSession(id, conn, cols, rows, _sink, integrate, colorPrompt);
     }
 
     public TerminalSession? Get(string terminalId) => _terminals.GetValueOrDefault(terminalId);

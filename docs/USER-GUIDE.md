@@ -232,6 +232,8 @@ Sidebar › **Settings** (**Ctrl+,**). The window has five tabs:
 
 ![Settings › Appearance: terminal themes](screenshots/settings-terminal-themes.png)
 
+**Servers whose prompt has no colours** (macOS, `root` on Ubuntu, many others) print `user@host` in the same colour as the output. RickSSH then colours the prompt itself, in that terminal only and without changing anything on the server: `user@host` in the theme's prompt colour and the folder in blue. Prompts that already have colours are left as they are. Works with bash and zsh; turn it off in Settings › Terminal (*Colour the prompt…*).
+
 **Your own terminal theme:** **New terminal theme**, give it a name and pick the three colours; your open terminals change as you go, and a tip appears if the text or prompt would be hard to read.
 
 **Your own app theme.** Click **New theme** (it starts from the theme you have selected), name it and adjust its eight colours: background, panels, buttons & inputs, hover & selected, borders, text, secondary text and accent. The window behind updates as you go. **Save theme** adds it next to the built-in ones; your themes have edit and delete buttons.
@@ -283,6 +285,7 @@ All of them can be changed in Settings.
 | "Host key changed" warning | The server was reinstalled, or someone is intercepting. Verify the fingerprint on the server; if expected, accept; to start over, right-click the session › *Forget host key*. |
 | Old router/switch will not connect | Session editor › *Advanced* › *Allow legacy algorithms*. |
 | Dropped files went to the home folder | Folder tracking works with bash and zsh on Linux/Unix servers. With other shells, files go to the folder shown in the file browser. |
+| `user@host` looks the same as the output | The server's prompt has no colours and RickSSH could not colour it: the shell is not bash or zsh, folder tracking is off for that session (editor › *Advanced*), or *Colour the prompt* is off in Settings › Terminal. Open a new terminal after changing it. |
 | Status bar does not say "PQ secure" | The server's OpenSSH is older than 8.5 (or not OpenSSH). The connection is still encrypted with classic key exchange. |
 | VS Code does not open | Install VS Code and the *Remote - SSH* extension, or set its path in Settings. |
 | Linux: blank window | Install WebKitGTK: `sudo apt install libwebkit2gtk-4.1-0`. |

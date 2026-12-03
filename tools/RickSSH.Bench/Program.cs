@@ -13,6 +13,13 @@ using RickSSH.Core.Sftp;
 using RickSSH.Core.Ssh;
 using RickSSH.Core.Terminal;
 
+if (args is ["--print-injection"])
+{
+    // For testing the shell integration line in real shells.
+    Console.Write(RickSSH.Core.Terminal.ShellIntegration.BuildInjection(null, null, colorPrompt: true).TrimEnd('\r'));
+    return 0;
+}
+
 if (args.Length < 4)
 {
     Console.Error.WriteLine("usage: RickSSH.Bench <host> <port> <user> <private-key-file> [MiB=256]");

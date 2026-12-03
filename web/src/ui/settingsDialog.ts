@@ -232,6 +232,7 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
       field('Cursor', select(s.cursorStyle, [['block', 'Block'], ['bar', 'Bar'], ['underline', 'Underline']], (v) => (s.cursorStyle = v))),
       field('Scrollback lines', num(s.scrollback, (v) => (s.scrollback = v), { min: 1000, max: 200000, step: 1000 }))),
     check(s.cursorBlink, (v) => (s.cursorBlink = v), 'Blinking cursor'),
+    check(s.colorPrompt, (v) => (s.colorPrompt = v), 'Colour the prompt when the server\'s has no colours (e.g. macOS): user@host in the theme\'s prompt colour. Applies to new terminals.'),
     field('Renderer', select(s.renderer, [['webgl', 'GPU (WebGL) - fastest'], ['dom', 'DOM - compatibility']], (v) => (s.renderer = v))),
     h('h3', {}, 'Copy and paste'),
     check(s.smartCopyPaste, (v) => (s.smartCopyPaste = v), 'Ctrl+C copies when text is selected (otherwise sends ^C); Ctrl+V pastes'),

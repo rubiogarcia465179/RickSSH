@@ -320,8 +320,9 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 var cols = p.GetProperty("cols").GetInt32();
                 var rows = p.GetProperty("rows").GetInt32();
                 var fresh = p.TryGetProperty("forceNew", out var fn) && fn.GetBoolean();
+                var colorPrompt = !p.TryGetProperty("colorPrompt", out var cp) || cp.GetBoolean();
                 // Off the UI thread: connecting may block on host-key or password prompts the UI answers.
-                return await Task.Run(() => _sessions.OpenTerminalAsync(profileId, cols, rows, fresh, CancellationToken.None));
+                return await Task.Run(() => _sessions.OpenTerminalAsync(profileId, cols, rows, fresh, CancellationToken.None, colorPrompt));
             case "term.close":
                 _output.Forget(Str(p, "id"));
                 _sessions.CloseTerminal(Str(p, "id"));

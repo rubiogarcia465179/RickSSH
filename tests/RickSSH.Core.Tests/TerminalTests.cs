@@ -100,3 +100,20 @@ public class TerminalTests
     public void Remote_names_are_made_safe_for_windows() =>
         Assert.Equal("a_b_c_.log", TransferManager.SafeLocalName("a:b*c?.log"));
 }
+
+public class PromptColourTests
+{
+    [Fact]
+    public void Colourless_prompts_get_colours_only_when_asked()
+    {
+        var off = ShellIntegration.BuildInjection(null, null);
+        var on = ShellIntegration.BuildInjection(null, null, colorPrompt: true);
+        Assert.DoesNotContain("PROMPT='", off);
+        Assert.Contains("PROMPT='" + ShellIntegration.ZshColorPrompt + "'", on);
+        Assert.Contains("PS1='" + ShellIntegration.BashColorPrompt + "'", on);
+        // Prompts that already have colours are left alone.
+        Assert.Contains("*%F*|*%K*", on);
+        Assert.Contains("*'\\['*", on);
+        Assert.Single(on.Split('\r', StringSplitOptions.RemoveEmptyEntries));
+    }
+}

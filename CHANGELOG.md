@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **Coloured prompt on servers whose prompt has none** (macOS zsh, root on Ubuntu, …): `user@host` now shows in the
+  terminal theme's prompt colour and the folder in blue, so the prompt stands out from the output and changes with
+  the theme. Only in that terminal's memory; prompts that already have colours are untouched; can be turned off.
 - **Terminal themes:** eight presets, each defined by three colours (background, text, user & prompt colour):
   Classic (default: white on black, green prompt), Midnight, Ocean, Amber, Violet, Solarized, Gruvbox, Paper, plus
   "Match app theme". Create your own with three colour pickers and live preview. The prompt colour is used for what

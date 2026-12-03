@@ -288,7 +288,7 @@ export class App {
     view.resetSentSize();
     view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
     try {
-      const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew });
+      const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });
       if (!this.views.includes(view)) {
         void rpc('term.close', { id: info.id });
         return;

@@ -221,7 +221,7 @@ DPAPI and Keychain secrets only open on the machine that made them, so **Export 
 
 | Feature | What it does | Safety notes |
 |---|---|---|
-| **Folder tracking (shell integration)** | After the first prompt, types one line into *your* shell defining a function that reports the current folder (OSC 7) on each prompt. | Nothing is written to the server's disk. The line starts with a space (kept out of history by the common `HISTCONTROL=ignorespace`). Auto mode only targets Unix OpenSSH servers; turn it off per session. |
+| **Folder tracking (shell integration)** | After the first prompt, types one line into *your* shell defining a function that reports the current folder (OSC 7) on each prompt, and, if the prompt has no colours, gives it colours. | Nothing is written to the server's disk. The line starts with a space (kept out of history by the common `HISTCONTROL=ignorespace`). Auto mode only targets Unix OpenSSH servers; turn it off per session. |
 | **X11 forwarding** | A remote forward from the server's loopback port 6000+N to your local X server, with `DISPLAY=localhost:N` set in the shell. | Other users **on the server** could connect to that loopback port and reach your X server (there is no X auth cookie). Enable it only on servers you trust. |
 | **Tunnels** | `-L`, `-R`, `-D` via SSH.NET. | Local listeners bind to `127.0.0.1` by default; binding to `0.0.0.0` exposes the tunnel to your network. |
 | **Clipboard** | Paste uses bracketed paste; OSC 52 lets remote programs set your clipboard. | Bracketed paste stops a pasted newline from running a command by surprise in modern shells. OSC 52 is write-only (remote programs cannot read your clipboard). |

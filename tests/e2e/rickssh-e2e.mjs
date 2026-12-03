@@ -167,6 +167,10 @@ await check('session list: "my own order" by drag and drop, then back to A–Z',
   await js(`document.querySelector('.sidebar-header .icon-btn.on').click()`); await sleep(100); await js(`[...document.querySelectorAll('.context-menu .menu-item')].find(b => b.textContent.includes('Sort A–Z')).click()`); await sleep(200); const c = await treeOrder();
   // web-02 was dropped on api-01's top edge: it moved into that folder, just before api-01; A–Z then sorts that folder.
   const ib = b.split(','); if (ib.indexOf('web-02') !== ib.indexOf('api-01') - 1 || !c.includes('api-01,db-01,web-02')) throw new Error(`${a} | ${b} | ${c}`); return `own order: ${b} → A–Z: ${c}`; });
+await check('colourless prompt (macOS-style) gets the terminal theme\'s prompt colour', async () => { await js(`rickssh.setSpace(null); rickssh.setViewMode('tabs')`); await js(`rickssh.open('mac')`);
+  await until(`(() => { const v = rickssh.views.find(v => v.profile.id === 'mac'); return v?.state === 'open' && !!v.cwd; })()`, 10000, 'mac session with folder tracking');
+  const r = await js(`(() => { const v = rickssh.views.find(v => v.profile.id === 'mac'); const b = v.term.buffer.active; for (let y = b.baseY + b.cursorY; y >= 0; y--) { const line = b.getLine(y); const t = line.translateToString(true); const at = t.indexOf('@'); if (at > 0) { const c = line.getCell(at - 1); return JSON.stringify({ palette: c.isFgPalette() ? c.getFgColor() : -1, bold: c.isBold() !== 0, green: v.term.options.theme.green }); } } return 'no prompt'; })()`);
+  const o = JSON.parse(r); if (![2, 10].includes(o.palette)) throw new Error(r); return `user@host drawn with ANSI ${o.palette === 2 ? 'green' : 'bright green'} = theme prompt colour ${o.green}`; });
 await check('no JavaScript errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); return 'clean'; });
 log(`\n${results.length - fails}/${results.length} passed`);
 fs.writeFileSync(`${shotDir}/results.json`, JSON.stringify(results, null, 1));

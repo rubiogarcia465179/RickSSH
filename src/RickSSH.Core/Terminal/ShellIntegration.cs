@@ -13,12 +13,34 @@ public static class ShellIntegration
 {
     public const string ReadyMarker = "\u001b]777;rickssh-ready\u0007";
 
-    public static string BuildInjection(IReadOnlyDictionary<string, string>? environment, int? x11Display)
+    /// <summary>zsh prompt used when the server's has no colours (macOS default shape: "user@host dir %").</summary>
+    public const string ZshColorPrompt = "%B%F{green}%n@%m%f%b %B%F{blue}%1~%f%b %# ";
+
+    /// <summary>bash prompt used when the server's has no colours (Debian/Ubuntu shape: "user@host:dir$").</summary>
+    public const string BashColorPrompt = "\\[\\e[1;32m\\]\\u@\\h\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ ";
+
+    /// <param name="colorPrompt">
+    /// Give a colourless prompt (macOS zsh, root on Ubuntu, RHEL...) colours: user@host in green, which the
+    /// terminal theme's prompt colour replaces, and the folder in blue. Prompts that already have colours
+    /// are left alone. Like the rest, it only lives in this shell's memory.
+    /// </param>
+    public static string BuildInjection(IReadOnlyDictionary<string, string>? environment, int? x11Display, bool colorPrompt = false)
     {
         var sb = new StringBuilder(" ");
         sb.Append("__rk_osc7(){ printf '\\033]7;file://%s%s\\033\\\\' \"${HOSTNAME:-$HOST}\" \"$PWD\"; };");
         sb.Append(" if [ -n \"$ZSH_VERSION\" ]; then precmd_functions+=(__rk_osc7);");
-        sb.Append(" elif [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND=\"__rk_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; fi;");
+        if (colorPrompt)
+        {
+            sb.Append(" case \"$PROMPT\" in *%F*|*%K*|*'%{'*|*$'\\e'*) ;; *) PROMPT='").Append(ZshColorPrompt).Append("';; esac;");
+        }
+
+        sb.Append(" elif [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND=\"__rk_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\";");
+        if (colorPrompt)
+        {
+            sb.Append(" case \"$PS1\" in *'\\['*|*'\\e'*|*'\\033'*|*$'\\e'*) ;; *) PS1='").Append(BashColorPrompt).Append("';; esac;");
+        }
+
+        sb.Append(" fi;");
         if (x11Display is { } d)
         {
             sb.Append(" export DISPLAY=localhost:").Append(d).Append(".0;");

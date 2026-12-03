@@ -58,7 +58,7 @@ public sealed class TerminalSession : IDisposable
     private bool _lastEndedWithNewline = true;
     private int _closed;
 
-    public TerminalSession(string id, SshConnection connection, int cols, int rows, ITerminalSink sink, bool shellIntegration)
+    public TerminalSession(string id, SshConnection connection, int cols, int rows, ITerminalSink sink, bool shellIntegration, bool colorPrompt = false)
     {
         Id = id;
         Connection = connection;
@@ -70,7 +70,7 @@ public sealed class TerminalSession : IDisposable
 
         if (shellIntegration)
         {
-            _injection = ShellIntegration.BuildInjection(p.Advanced.Environment, p.X11.Enabled ? p.X11.RemoteDisplay : null);
+            _injection = ShellIntegration.BuildInjection(p.Advanced.Environment, p.X11.Enabled ? p.X11.RemoteDisplay : null, colorPrompt);
             _integration = 1;
             _quietTimer = new Timer(_ => OnQuiet(force: false));
             _deadlineTimer = new Timer(_ => OnQuiet(force: true), null, PromptWaitMax, Timeout.InfiniteTimeSpan);

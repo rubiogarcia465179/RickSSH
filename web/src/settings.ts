@@ -16,6 +16,8 @@ export interface Settings {
   /** App theme (window colours): a built-in or a custom theme name. */
   appTheme: string;
   customThemes: AppTheme[];
+  /** Colour a colourless server prompt (e.g. macOS zsh) so user@host stands out from output. */
+  colorPrompt: boolean;
   /** Session list order: A–Z, or your own order (drag and drop). */
   sidebarSort: 'alpha' | 'manual';
   background: string;
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appTheme: 'Midnight',
   customThemes: [],
   sidebarSort: 'alpha',
+  colorPrompt: true,
   background: '',
   foreground: '',
   cursorStyle: 'block',
