@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Terminal themes:** eight presets, each defined by three colours (background, text, user & prompt colour):
+  Classic (default: white on black, green prompt), Midnight, Ocean, Amber, Violet, Solarized, Gruvbox, Paper, plus
+  "Match app theme". Create your own with three colour pickers and live preview. The prompt colour is used for what
+  servers print `user@host` in (ANSI green) and for the cursor. Older colour overrides become a custom theme.
 - **App themes:** Settings › Appearance offers six themes (Midnight, Ocean, Forest, Sunset, Graphite, Daylight) for
   the whole window, with live preview, and a theme editor to create your own. The terminal follows the theme unless
   you choose a classic scheme. The Windows title bar turns light with light themes.

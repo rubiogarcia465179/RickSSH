@@ -226,9 +226,15 @@ Sidebar › **Settings** (**Ctrl+,**). The window has five tabs:
 
 ![Settings › Appearance: app themes](screenshots/settings-themes.png)
 
-**App themes.** Six are built in: **Midnight** (default), **Ocean**, **Forest**, **Sunset**, **Graphite** and **Daylight** (light). Click one and the whole window changes at once, so you can try them; **Save** keeps it, **Cancel** goes back. The terminal follows the app theme (*Colour scheme: Match app theme*), or you can pick a classic scheme (Solarized, Gruvbox, …) and override its background and text colours.
+**App themes.** Six are built in: **Midnight** (default), **Ocean**, **Forest**, **Sunset**, **Graphite** and **Daylight** (light). Click one and the whole window changes at once, so you can try them; **Save** keeps it, **Cancel** goes back.
 
-**Your own theme.** Click **New theme** (it starts from the theme you have selected), name it and adjust its eight colours: background, panels, buttons & inputs, hover & selected, borders, text, secondary text and accent. The window behind updates as you go. **Save theme** adds it next to the built-in ones; your themes have edit and delete buttons.
+**Terminal themes** are separate, so you can combine any window theme with any terminal look. Each terminal theme is three colours: **background**, **text**, and **user & prompt** (the colour servers print `user@host` in; it is also the cursor colour). The default, **Classic**, is white text on black with a green prompt. Also built in: Midnight, Ocean, Amber, Violet, Solarized, Gruvbox and Paper (light), plus **Match app theme**, which uses the window theme's colours. Each card shows a real prompt in its colours; click to try.
+
+![Settings › Appearance: terminal themes](screenshots/settings-terminal-themes.png)
+
+**Your own terminal theme:** **New terminal theme**, give it a name and pick the three colours; your open terminals change as you go, and a tip appears if the text or prompt would be hard to read.
+
+**Your own app theme.** Click **New theme** (it starts from the theme you have selected), name it and adjust its eight colours: background, panels, buttons & inputs, hover & selected, borders, text, secondary text and accent. The window behind updates as you go. **Save theme** adds it next to the built-in ones; your themes have edit and delete buttons.
 
 ![The Daylight theme](screenshots/theme-daylight.png)
 

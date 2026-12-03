@@ -1,8 +1,9 @@
 import type { App } from '../app';
-import { applyAppTheme, APP_THEMES, findAppTheme, isDark, THEME_FIELDS, type AppTheme } from '../appThemes';
+import { applyAppTheme, APP_THEMES, contrast, findAppTheme, isDark, terminalThemeFor, THEME_FIELDS, type AppTheme } from '../appThemes';
 import { rpc } from '../bridge';
 import { clear, h, icon, iconButton } from '../dom';
-import { DEFAULT_SETTINGS, FOLLOW_APP, THEMES, themeFor, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, FOLLOW_APP, type Settings } from '../settings';
+import { TERMINAL_THEMES, type TermTheme } from '../terminalThemes';
 import { ACTION_LABELS, DEFAULT_SHORTCUTS, comboFromEvent, conflicts, type ActionId } from '../shortcuts';
 import { confirmDialog, modal, promptDialog, toast } from './dialogs';
 import { importMobaXterm } from './sidebar';
@@ -15,6 +16,7 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
   const s = structuredClone(app.settings);
   let tab: Tab = startTab;
   let editing: AppTheme | null = null;
+  let editingTerm: TermTheme | null = null;
 
   const field = (label: string, input: HTMLElement) => h('label', { class: 'field' }, h('span', {}, label), input);
   const check = (value: boolean, set: (v: boolean) => void, label: string) =>
@@ -23,15 +25,11 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
     h('select', { class: 'input', onChange: (e: Event) => set((e.target as HTMLSelectElement).value as T) }, ...options.map(([v, l]) => h('option', { value: v, selected: v === value ? 'selected' : undefined }, l)));
   const num = (value: number, set: (v: number) => void, attrs: Record<string, unknown>) =>
     h('input', { class: 'input num', type: 'number', value, ...attrs, onInput: (e: Event) => set(Number((e.target as HTMLInputElement).value)) });
-  const color = (value: string, placeholder: string, set: (v: string) => void) =>
-    h('div', { class: 'color-field' },
-      h('input', { type: 'color', value: value || placeholder, onInput: (e: Event) => set((e.target as HTMLInputElement).value) }),
-      h('button', { class: 'btn plain small', onClick: () => set('') }, 'Default'));
-
   /** Shows the current choices on the real window and terminals while the dialog is open. */
   const preview = () => {
     applyAppTheme(editing ?? findAppTheme(s.appTheme, s.customThemes));
-    const shown: Settings = editing ? { ...s, appTheme: editing.name, customThemes: [...s.customThemes.filter((t) => t.name !== editing!.name), editing] } : s;
+    let shown: Settings = editing ? { ...s, appTheme: editing.name, customThemes: [...s.customThemes.filter((t) => t.name !== editing!.name), editing] } : s;
+    if (editingTerm) shown = { ...shown, theme: editingTerm.name, customTerminalThemes: [...shown.customTerminalThemes.filter((t) => t.name !== editingTerm!.name), editingTerm] };
     for (const v of app.views) v.applySettings(shown);
     void rpc('app.titleBar', { dark: isDark(editing ?? findAppTheme(s.appTheme, s.customThemes)) }).catch(() => {});
   };
@@ -105,6 +103,83 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
         } }, 'Cancel')));
   };
 
+  const termCard = (t: TermTheme, custom: boolean) => {
+    const on = s.theme === t.name && !editingTerm;
+    return h('div', {
+      class: 'theme-card term-card' + (on ? ' on' : ''),
+      role: 'button',
+      tabindex: '0',
+      title: t.name === FOLLOW_APP ? 'Use the app theme\'s colours' : 'Click to use',
+      style: { background: t.bg, color: t.fg, borderColor: on ? t.prompt : 'var(--line)' },
+      onClick: () => {
+        s.theme = t.name;
+        editingTerm = null;
+        preview();
+        render();
+      },
+    },
+      h('div', { class: 'term-sample' },
+        h('div', {}, h('b', { style: { color: t.prompt } }, 'admin@web-01'), h('span', {}, ':~$ ls')),
+        h('div', {}, 'logs  projects  notes.txt'),
+        h('div', {}, h('b', { style: { color: t.prompt } }, 'admin@web-01'), h('span', {}, ':~$ '), h('span', { class: 'term-cursor', style: { background: t.prompt } }))),
+      h('div', { class: 'theme-name' }, t.name === FOLLOW_APP ? 'Match app theme' : t.name,
+        custom ? h('span', { class: 'theme-actions' },
+          iconButton('gear', 'Edit', (e) => {
+            e.stopPropagation();
+            editingTerm = structuredClone(t);
+            preview();
+            render();
+          }),
+          iconButton('close', 'Delete', async (e) => {
+            e.stopPropagation();
+            if (!(await confirmDialog('Delete terminal theme', `Delete the terminal theme "${t.name}"?`, 'Delete', true))) return;
+            s.customTerminalThemes = s.customTerminalThemes.filter((x) => x !== t);
+            if (s.theme === t.name) s.theme = TERMINAL_THEMES[0].name;
+            preview();
+            render();
+          })) : null));
+  };
+
+  const termEditor = (t: TermTheme) => {
+    const warn = h('div', { class: 'form-error' });
+    const check = () => {
+      const msgs = [];
+      if (contrast(t.fg, t.bg) < 4.5) msgs.push('the text is hard to read on this background');
+      if (contrast(t.prompt, t.bg) < 3) msgs.push('the prompt colour is hard to see');
+      warn.textContent = msgs.length ? 'Tip: ' + msgs.join(' and ') + '.' : '';
+    };
+    const pick = (key: 'bg' | 'fg' | 'prompt', label: string) => h('label', { class: 'theme-color' },
+      h('input', { type: 'color', value: t[key], onInput: (e: Event) => {
+        t[key] = (e.target as HTMLInputElement).value;
+        check();
+        preview();
+      } }),
+      h('span', {}, label));
+    check();
+    return h('div', { class: 'theme-editor' },
+      h('div', { class: 'theme-editor-head' }, h('strong', {}, 'Customize terminal theme'), h('span', { class: 'muted' }, 'Your terminals update live.')),
+      field('Name', h('input', { class: 'input', value: t.name, spellcheck: 'false', onInput: (e: Event) => (t.name = (e.target as HTMLInputElement).value) })),
+      h('div', { class: 'theme-colors' }, pick('bg', 'Background'), pick('fg', 'Text'), pick('prompt', 'User & prompt')),
+      warn,
+      h('div', { class: 'button-row' },
+        h('button', { class: 'btn primary small', onClick: () => {
+          const name = t.name.trim() || 'My terminal';
+          if (TERMINAL_THEMES.some((b) => b.name === name) || name === FOLLOW_APP) return toast('That name belongs to a built-in theme: choose another one.', 'error');
+          t.name = name;
+          s.customTerminalThemes = [...s.customTerminalThemes.filter((x) => x.name !== name), structuredClone(t)];
+          s.theme = name;
+          editingTerm = null;
+          preview();
+          render();
+          toast(`Terminal theme "${name}" saved.`, 'success');
+        } }, 'Save theme'),
+        h('button', { class: 'btn plain small', onClick: () => {
+          editingTerm = null;
+          preview();
+          render();
+        } }, 'Cancel')));
+  };
+
   const appearance = () => h('div', { class: 'form' },
     h('h3', {}, 'App theme'),
     h('p', { class: 'hint' }, 'Colours of the whole window. Click a theme to try it.'),
@@ -120,23 +195,22 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
         render();
       } }, icon('plus', 22), h('span', {}, 'New theme'))),
     editing ? themeEditor(editing) : null,
-    h('h3', {}, 'Terminal colours and font'),
-    field('Colour scheme', select(s.theme, [[FOLLOW_APP, 'Match app theme'], ...Object.keys(THEMES).map((t) => [t, t] as [string, string])], (v) => {
-      s.theme = v;
-      preview();
-      render();
-    })),
-    h('div', { class: 'row2' },
-      field('Background', color(s.background, String(themeFor({ ...s, background: '' }).background), (v) => {
-        s.background = v;
+    h('h3', {}, 'Terminal theme'),
+    h('p', { class: 'hint' }, 'Three colours: background, text, and the user / prompt colour (what servers print user@host in). Click to try.'),
+    h('div', { class: 'theme-grid term' },
+      ...TERMINAL_THEMES.map((t) => termCard(t, false)),
+      ...s.customTerminalThemes.map((t) => termCard(t, true)),
+      termCard({ name: FOLLOW_APP, ...(() => { const x = terminalThemeFor(findAppTheme(s.appTheme, s.customThemes)); return { bg: String(x.background), fg: String(x.foreground), prompt: String(x.green) }; })() }, false),
+      h('button', { class: 'theme-card new', title: 'Start from the selected terminal theme', onClick: () => {
+        const base = s.customTerminalThemes.find((t) => t.name === s.theme) ?? TERMINAL_THEMES.find((t) => t.name === s.theme) ?? TERMINAL_THEMES[0];
+        let n = 1;
+        while (s.customTerminalThemes.some((x) => x.name === `My terminal${n > 1 ? ' ' + n : ''}`)) n++;
+        editingTerm = { ...structuredClone(base), name: `My terminal${n > 1 ? ' ' + n : ''}` };
         preview();
         render();
-      })),
-      field('Text', color(s.foreground, String(themeFor({ ...s, foreground: '' }).foreground), (v) => {
-        s.foreground = v;
-        preview();
-        render();
-      }))),
+      } }, icon('plus', 22), h('span', {}, 'New terminal theme'))),
+    editingTerm ? termEditor(editingTerm) : null,
+    h('h3', {}, 'Terminal font'),
     field('Font', h('input', { class: 'input', value: s.fontFamily, onInput: (e: Event) => {
       s.fontFamily = (e.target as HTMLInputElement).value;
       preview();
@@ -236,15 +310,16 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
 
   const r = await modal('Settings', h('div', { class: 'editor' }, nav, h('div', { class: 'editor-main' }, page)), [
     { label: 'Defaults', onClick: () => {
-      Object.assign(s, structuredClone(DEFAULT_SETTINGS), { openProfiles: s.openProfiles, viewMode: s.viewMode, customThemes: s.customThemes });
+      Object.assign(s, structuredClone(DEFAULT_SETTINGS), { openProfiles: s.openProfiles, viewMode: s.viewMode, customThemes: s.customThemes, customTerminalThemes: s.customTerminalThemes });
       editing = null;
+      editingTerm = null;
       preview();
       render();
       return false; // stay open: review, then Save or Cancel
     } },
     { label: 'Cancel' },
     { label: 'Save', kind: 'primary', onClick: () => {
-      if (editing) {
+      if (editing || editingTerm) {
         toast('Save or cancel the theme you are editing first.', 'error');
         return false;
       }

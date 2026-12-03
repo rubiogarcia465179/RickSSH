@@ -28,7 +28,7 @@ Windows (x64 · ARM64) · Ubuntu (x64 · ARM64) · macOS (Intel · Apple Silicon
 | **VS Code** | Select a folder in Files and click **Open in Visual Studio Code**: VS Code Remote-SSH opens on that server, in that folder. |
 | **Your IPs** | This computer's addresses (LAN, Wi-Fi, VPN) in the top-right corner, click to copy. |
 | **Terminal** | GPU-rendered (xterm.js WebGL), fonts, search, configurable shortcuts, copy-on-select, OSC 52 clipboard, Unicode 11. |
-| **Themes** | Six app themes (Midnight, Ocean, Forest, Sunset, Graphite, Daylight) that recolour the whole window, plus your own themes; the terminal follows the theme or uses a classic scheme. |
+| **Themes** | Six app themes (Midnight, Ocean, Forest, Sunset, Graphite, Daylight) for the whole window, and eight terminal themes defined by three colours (background, text, user/prompt); the default terminal is classic white on black with a green prompt. Create your own of both. |
 
 ![Quick open: type a few letters, Enter opens the session next to the current pane](docs/screenshots/quickopen.png)
 

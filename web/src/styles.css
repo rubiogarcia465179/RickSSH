@@ -406,3 +406,9 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .sidebar-header .icon-btn.on { color: var(--accent); }
 
 .pane-body .xterm .xterm-viewport { background-color: transparent !important; }
+
+/* Terminal theme cards: a real prompt sample in the theme's three colours */
+.theme-grid.term { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.term-card .term-sample { font: 11.5px/1.45 var(--mono); padding: 6px 4px 2px; white-space: nowrap; overflow: hidden; }
+.term-card .theme-name { color: inherit; }
+.term-cursor { display: inline-block; width: 7px; height: 12px; vertical-align: -2px; }

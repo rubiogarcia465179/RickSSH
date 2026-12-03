@@ -6,7 +6,7 @@ describe('settings from older versions', () => {
     const s = parseSettings(JSON.stringify({ restoreSessions: true, shortcuts: { toggleSftp: 'Ctrl+Shift+S' } }));
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
-    expect(s.version).toBe(3);
+    expect(s.version).toBe(4);
   });
 
   it('keeps a shortcut the user chose', () => {
@@ -26,10 +26,19 @@ describe('settings from older versions', () => {
   });
 });
 
-describe('themes', () => {
-  it('old default terminal scheme follows the app theme; a chosen scheme is kept', () => {
-    expect(parseSettings(JSON.stringify({ version: 2, theme: 'Midnight' })).theme).toBe('Match app theme');
-    expect(parseSettings(JSON.stringify({ version: 2, theme: 'Gruvbox Dark' })).theme).toBe('Gruvbox Dark');
+describe('terminal themes', () => {
+  it('Classic is the default; older defaults move to it, a chosen scheme maps to its new name', () => {
+    expect(parseSettings(null).theme).toBe('Classic');
+    expect(parseSettings(JSON.stringify({ version: 2, theme: 'Midnight' })).theme).toBe('Classic');
+    expect(parseSettings(JSON.stringify({ version: 3, theme: 'Match app theme' })).theme).toBe('Classic');
+    expect(parseSettings(JSON.stringify({ version: 3, theme: 'Gruvbox Dark' })).theme).toBe('Gruvbox');
     expect(parseSettings(null).appTheme).toBe('Midnight');
+  });
+
+  it('old colour overrides become a custom terminal theme', () => {
+    const s = parseSettings(JSON.stringify({ version: 3, theme: 'Classic Black', background: '#101010' }));
+    expect(s.theme).toBe('My colours');
+    expect(s.customTerminalThemes[0]).toMatchObject({ bg: '#101010', fg: '#f2f2f2', prompt: '#4ade80' });
+    expect(s.background).toBe('');
   });
 });

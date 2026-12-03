@@ -1,5 +1,6 @@
 import type { ITheme } from '@xterm/xterm';
 import { findAppTheme, terminalThemeFor, type AppTheme } from './appThemes';
+import { DEFAULT_TERMINAL_THEME, findTermTheme, LEGACY_TERMINAL_THEMES, xtermTheme, type TermTheme } from './terminalThemes';
 import { DEFAULT_SHORTCUTS, type ActionId } from './shortcuts';
 
 /** Terminal colour scheme that follows the app theme. */
@@ -9,8 +10,9 @@ export interface Settings {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
-  /** Terminal colour scheme: FOLLOW_APP or one of THEMES. */
+  /** Terminal theme: a built-in or custom terminal theme name, or FOLLOW_APP. */
   theme: string;
+  customTerminalThemes: TermTheme[];
   /** App theme (window colours): a built-in or a custom theme name. */
   appTheme: string;
   customThemes: AppTheme[];
@@ -48,7 +50,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontFamily: "'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace",
   fontSize: 14,
   lineHeight: 1.1,
-  theme: FOLLOW_APP,
+  theme: DEFAULT_TERMINAL_THEME,
+  customTerminalThemes: [],
   appTheme: 'Midnight',
   customThemes: [],
   sidebarSort: 'alpha',
@@ -67,7 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activeSpace: null,
   autoOpenFiles: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
-  version: 3,
+  version: 4,
   openProfiles: [],
   sidebarWidth: 260,
   sftpWidth: 380,
@@ -91,46 +94,28 @@ export function parseSettings(json: string | null): Settings {
       if (!raw.theme || raw.theme === 'Midnight') settings.theme = FOLLOW_APP;
       settings.version = 3;
     }
+    if ((raw.version ?? 1) < 4) {
+      // Terminal themes (background, text, prompt colour) arrived, with "Classic" as the default.
+      // Old background/text overrides become a custom terminal theme so nothing is lost.
+      const old = settings.theme;
+      settings.theme = old === FOLLOW_APP || old === 'Midnight' && (raw.version ?? 1) < 3 ? DEFAULT_TERMINAL_THEME : LEGACY_TERMINAL_THEMES[old] ?? (findTermTheme(old, []) ? old : DEFAULT_TERMINAL_THEME);
+      if (raw.background || raw.foreground) {
+        const base = findTermTheme(settings.theme, [])!;
+        settings.customTerminalThemes = [{ name: 'My colours', bg: raw.background || base.bg, fg: raw.foreground || base.fg, prompt: base.prompt }];
+        settings.theme = 'My colours';
+      }
+      settings.background = '';
+      settings.foreground = '';
+      settings.version = 4;
+    }
     return settings;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
 }
 
-// Color schemes. All terminal colors are the public palettes of these schemes.
-export const THEMES: Record<string, ITheme> = {
-  Midnight: {
-    background: '#0f1115', foreground: '#d8dee9', cursor: '#40c4a0', cursorAccent: '#0f1115', selectionBackground: '#2e3d55',
-    black: '#1b1e26', red: '#e06c75', green: '#98c379', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d8dee9',
-    brightBlack: '#5c6370', brightRed: '#ff7a85', brightGreen: '#b5e890', brightYellow: '#ffd68a', brightBlue: '#82c4ff', brightMagenta: '#dd99f0', brightCyan: '#7fd8e3', brightWhite: '#ffffff',
-  },
-  'Solarized Dark': {
-    background: '#002b36', foreground: '#839496', cursor: '#93a1a1', selectionBackground: '#073642',
-    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
-    brightBlack: '#586e75', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83', brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
-  },
-  'Solarized Light': {
-    background: '#fdf6e3', foreground: '#657b83', cursor: '#586e75', selectionBackground: '#eee8d5',
-    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
-    brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83', brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
-  },
-  'Gruvbox Dark': {
-    background: '#282828', foreground: '#ebdbb2', cursor: '#ebdbb2', selectionBackground: '#504945',
-    black: '#282828', red: '#cc241d', green: '#98971a', yellow: '#d79921', blue: '#458588', magenta: '#b16286', cyan: '#689d6a', white: '#a89984',
-    brightBlack: '#928374', brightRed: '#fb4934', brightGreen: '#b8bb26', brightYellow: '#fabd2f', brightBlue: '#83a598', brightMagenta: '#d3869b', brightCyan: '#8ec07c', brightWhite: '#ebdbb2',
-  },
-  'Classic Black': {
-    background: '#000000', foreground: '#c0c0c0', cursor: '#ffffff', selectionBackground: '#404040',
-    black: '#000000', red: '#c00000', green: '#00c000', yellow: '#c0c000', blue: '#0000c0', magenta: '#c000c0', cyan: '#00c0c0', white: '#c0c0c0',
-    brightBlack: '#808080', brightRed: '#ff0000', brightGreen: '#00ff00', brightYellow: '#ffff00', brightBlue: '#5c5cff', brightMagenta: '#ff00ff', brightCyan: '#00ffff', brightWhite: '#ffffff',
-  },
-};
-
+/** xterm.js colours for the chosen terminal theme (or the app theme, if the terminal follows it). */
 export function themeFor(s: Settings): ITheme {
-  const base = s.theme === FOLLOW_APP || !THEMES[s.theme] ? terminalThemeFor(findAppTheme(s.appTheme, s.customThemes)) : THEMES[s.theme];
-  return {
-    ...base,
-    background: s.background || base.background,
-    foreground: s.foreground || base.foreground,
-  };
+  if (s.theme === FOLLOW_APP) return terminalThemeFor(findAppTheme(s.appTheme, s.customThemes));
+  return xtermTheme(findTermTheme(s.theme, s.customTerminalThemes) ?? findTermTheme(DEFAULT_TERMINAL_THEME, [])!);
 }
