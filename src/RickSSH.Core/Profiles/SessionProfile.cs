@@ -94,6 +94,9 @@ public sealed class SessionProfile
     public X11Settings X11 { get; set; } = new();
     public AdvancedSettings Advanced { get; set; } = new();
     public string? Color { get; set; }
+
+    /// <summary>Position among its siblings when the session list uses your own order (drag and drop).</summary>
+    public int SortOrder { get; set; }
     public string? Notes { get; set; }
     public DateTimeOffset? LastConnected { get; set; }
 
@@ -113,6 +116,9 @@ public sealed class SessionFolder
     public string? SpaceId { get; set; }
 
     public bool Expanded { get; set; } = true;
+
+    /// <summary>Position among its siblings when the session list uses your own order (drag and drop).</summary>
+    public int SortOrder { get; set; }
 }
 
 /// <summary>A tab of the session manager (Work, Home, Local, VPN, ...).</summary>

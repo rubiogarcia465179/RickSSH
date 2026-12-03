@@ -59,6 +59,12 @@ internal sealed class WpfPlatform(Window window, CoreWebView2 web) : IHostPlatfo
         return d.ShowDialog(window) == true ? d.FileName : null;
     });
 
+    public void SetDarkTitleBar(bool dark) => _ui.BeginInvoke(() =>
+    {
+        NativeMethods.UseDarkTitleBar(new System.Windows.Interop.WindowInteropHelper(window).Handle, dark);
+        window.Background = new System.Windows.Media.SolidColorBrush(dark ? System.Windows.Media.Color.FromRgb(0x0F, 0x11, 0x15) : System.Windows.Media.Color.FromRgb(0xF5, 0xF6, 0xF8));
+    });
+
     public void OpenExternal(Uri url) => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
 
     private static string ToFilter(FileFilter? f) =>

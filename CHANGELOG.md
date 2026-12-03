@@ -3,6 +3,18 @@
 
 ## Unreleased
 
+- **App themes:** Settings › Appearance offers six themes (Midnight, Ocean, Forest, Sunset, Graphite, Daylight) for
+  the whole window, with live preview, and a theme editor to create your own. The terminal follows the theme unless
+  you choose a classic scheme. The Windows title bar turns light with light themes.
+- **Settings in tabs:** Appearance, Terminal, Behavior, Shortcuts, Sessions. *Defaults* no longer closes the window.
+- **Session list order:** A–Z, or your own order by drag and drop (before/after a session, or into a folder), with
+  "Reset my order to A–Z".
+- **Status bar:** shorter KEX (with "PQ") and Cipher; the host key type moved to the KEX tooltip; "folder tracking"
+  removed; the least important details shrink first.
+- **Install public key** also works on Windows servers (PowerShell; includes administrators_authorized_keys).
+- Fixes: a black strip under every terminal; server colours no longer use red (kept for disconnected terminals,
+  which now show a red dot); the password prompt names the right keystore on Linux and macOS; notifications no
+  longer cover the files panel buttons.
 - **Right panel with three views: Files, Sessions, Transfers.** Files follows the terminal you are in; with several
   sessions on screen, chips (in the panes' colours) choose whose files are shown, and clicking a pane does the same.
   Sessions lists every saved session (click to jump to it or connect); "‹ Sessions" goes back to it from Files.

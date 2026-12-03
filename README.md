@@ -27,7 +27,8 @@ Windows (x64 · ARM64) · Ubuntu (x64 · ARM64) · macOS (Intel · Apple Silicon
 | **Tunnels** | Local (-L), remote (-R) and dynamic SOCKS (-D), saved per session or started live. X11 forwarding. Jump hosts (chains allowed). |
 | **VS Code** | Select a folder in Files and click **Open in Visual Studio Code**: VS Code Remote-SSH opens on that server, in that folder. |
 | **Your IPs** | This computer's addresses (LAN, Wi-Fi, VPN) in the top-right corner, click to copy. |
-| **Terminal** | GPU-rendered (xterm.js WebGL), themes, fonts, search, configurable shortcuts, copy-on-select, OSC 52 clipboard, Unicode 11. |
+| **Terminal** | GPU-rendered (xterm.js WebGL), fonts, search, configurable shortcuts, copy-on-select, OSC 52 clipboard, Unicode 11. |
+| **Themes** | Six app themes (Midnight, Ocean, Forest, Sunset, Graphite, Daylight) that recolour the whole window, plus your own themes; the terminal follows the theme or uses a classic scheme. |
 
 ![Quick open: type a few letters, Enter opens the session next to the current pane](docs/screenshots/quickopen.png)
 

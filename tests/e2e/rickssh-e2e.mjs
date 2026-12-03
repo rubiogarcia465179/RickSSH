@@ -135,6 +135,29 @@ await check('"‹ Sessions" link in single view goes back to the list', async ()
 await check('Transfers view keeps finished uploads', async () => { await js(`rickssh.sftp.setMode('transfers')`); const n = await js(`document.querySelectorAll('.transfers-view .xfer').length`); await js(`rickssh.sftp.setMode('files')`); if (n < 2) throw new Error(n + ' items'); return n + ' items'; });
 await check('Ctrl+B hides the panel, the rail brings it back in Sessions view', async () => { await js('rickssh.active.focus()'); await key('b', 2, 'KeyB', 66); await until(`!rickssh.sftp.visible && !document.querySelector('.side-rail').hidden`, 2000);
   await js(`document.querySelectorAll('.side-rail .rail-btn')[1].click()`); await until(`rickssh.sftp.visible && rickssh.sftp.mode === 'sessions'`, 2000); await js(`rickssh.sftp.setMode('files')`); return 'rail → sessions'; });
+// ---- status bar, themes, session order
+await check('status bar: KEX and Cipher kept, Host key and folder tracking gone', async () => { await js(`rickssh.renderStatus()`); const t = await js(`document.querySelector('.statusbar').textContent`);
+  if (/Host key|folder tracking/.test(t) || !/KEX/.test(t) || !/Cipher/.test(t)) throw new Error(t); return t.replace(/\s+/g, ' ').slice(0, 120); });
+const openSettings = async () => { await js(`void rickssh.run('settings'), 1`); await until(`!!document.querySelector('.theme-grid')`, 3000, 'settings'); };
+const btn = (label) => js(`[...document.querySelectorAll('.modal-footer .btn')].find(b => b.textContent === '${label}').click()`);
+const cssBg = () => js(`getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()`);
+await check('settings has tabs; Appearance shows at least 5 themes', async () => { await openSettings(); const tabs = await js(`[...document.querySelectorAll('.editor-nav .nav-item')].map(b => b.textContent).join(',')`); const n = await js(`document.querySelectorAll('.theme-card:not(.new)').length`); if (n < 5) throw new Error(n); return `${tabs}; ${n} themes`; });
+await check('clicking a theme previews it live; Cancel undoes it', async () => { const before = await cssBg(); await js(`[...document.querySelectorAll('.theme-card')].find(c => c.textContent.includes('Daylight')).click()`);
+  const live = await cssBg(); await btn('Cancel'); await sleep(100); const after = await cssBg(); if (live !== '#ffffff' || after !== before) throw new Error(`${before} → ${live} → ${after}`); return `${before} → ${live} → ${after}`; });
+await check('saving a theme recolours the window and the terminals', async () => { await openSettings(); await js(`[...document.querySelectorAll('.theme-card')].find(c => c.textContent.includes('Ocean')).click()`); await btn('Save'); await sleep(150);
+  const bg = await cssBg(); const term = await js(`rickssh.views[0].term.options.theme.background`); const saved = await js(`rickssh.settings.appTheme`); if (bg !== '#0b1622' || term !== '#0b1622' || saved !== 'Ocean') throw new Error(`${bg} ${term} ${saved}`); return `app ${bg}, terminal ${term}`; });
+await check('create a custom theme', async () => { await openSettings(); await js(`document.querySelector('.theme-card.new').click()`); await until(`!!document.querySelector('.theme-editor')`, 2000);
+  await js(`(() => { const name = document.querySelector('.theme-editor .field input'); name.value = 'Neon'; name.dispatchEvent(new Event('input')); const c = [...document.querySelectorAll('.theme-color')].find(l => l.textContent === 'Accent').querySelector('input'); c.value = '#ff2bd6'; c.dispatchEvent(new Event('input')); })()`);
+  const live = await js(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`); await js(`[...document.querySelectorAll('.theme-editor .btn')].find(b => b.textContent === 'Save theme').click()`); await btn('Save'); await sleep(150);
+  const saved = await js(`JSON.stringify([rickssh.settings.appTheme, rickssh.settings.customThemes.map(t => t.name + ':' + t.accent)])`); if (!saved.includes('Neon:#ff2bd6')) throw new Error(saved);
+  await openSettings(); await js(`[...document.querySelectorAll('.theme-card')].find(c => c.querySelector('.theme-name')?.textContent === 'Midnight').click()`); await btn('Save'); return `live accent ${live}; saved ${saved}`; });
+const treeOrder = () => js(`[...document.querySelectorAll('.row')].map(r => r.querySelector('.row-name').textContent).join(',')`);
+await check('session list: "my own order" by drag and drop, then back to A–Z', async () => { await js(`rickssh.setSpace('swork')`); await sleep(100); const a = await treeOrder();
+  await js(`document.querySelector('.sidebar-header .icon-btn[title^="Sorted"]').click()`); await sleep(100); await js(`[...document.querySelectorAll('.context-menu .menu-item')].find(b => b.textContent.includes('My own order')).click()`); await sleep(400);
+  await drag(`document.querySelector('.row.session[data-id=web2]')`, `document.querySelector('.row.session[data-id=api1]')`, 0.5, 0.1); await sleep(400); const b = await treeOrder();
+  await js(`document.querySelector('.sidebar-header .icon-btn.on').click()`); await sleep(100); await js(`[...document.querySelectorAll('.context-menu .menu-item')].find(b => b.textContent.includes('Sort A–Z')).click()`); await sleep(200); const c = await treeOrder();
+  // web-02 was dropped on api-01's top edge: it moved into that folder, just before api-01; A–Z then sorts that folder.
+  const ib = b.split(','); if (ib.indexOf('web-02') !== ib.indexOf('api-01') - 1 || !c.includes('api-01,db-01,web-02')) throw new Error(`${a} | ${b} | ${c}`); return `own order: ${b} → A–Z: ${c}`; });
 await check('no JavaScript errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); return 'clean'; });
 log(`\n${results.length - fails}/${results.length} passed`);
 fs.writeFileSync(`${shotDir}/results.json`, JSON.stringify(results, null, 1));

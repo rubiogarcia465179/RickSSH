@@ -43,6 +43,8 @@ export interface Profile {
   username: string;
   folderId?: string | null;
   spaceId?: string | null;
+  /** Position in "my own order" (drag and drop) mode. */
+  sortOrder?: number;
   auth: AuthKind;
   privateKeyPath?: string | null;
   publicKey?: string | null;
@@ -63,6 +65,7 @@ export interface Folder {
   name: string;
   parentId?: string | null;
   spaceId?: string | null;
+  sortOrder?: number;
   expanded: boolean;
 }
 

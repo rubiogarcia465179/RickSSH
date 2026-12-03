@@ -107,3 +107,53 @@ public class SpaceTests
         }
     }
 }
+
+public class ArrangeTests
+{
+    [Fact]
+    public void Arrange_moves_items_into_a_folder_in_the_given_order()
+    {
+        using var dir = new TempDir();
+        var store = ProfileStore.Load(dir.File("s.json"));
+        var work = store.Snapshot().Spaces[0];
+        var f = store.AddFolder("Servers", null, work.Id);
+        var a = store.Upsert(new SessionProfile { Name = "a", Host = "h" });
+        var b = store.Upsert(new SessionProfile { Name = "b", Host = "h" });
+        var c = store.Upsert(new SessionProfile { Name = "c", Host = "h", FolderId = f.Id });
+
+        store.Arrange(f.Id, null, ["s:" + b.Id, "s:" + c.Id, "s:" + a.Id]);
+
+        var doc = store.Snapshot();
+        var order = doc.Sessions.Where(s => s.FolderId == f.Id).OrderBy(s => s.SortOrder).Select(s => s.Name);
+        Assert.Equal(["b", "c", "a"], order);
+        Assert.All(doc.Sessions, s => Assert.Equal(work.Id, s.SpaceId)); // moved into the folder's tab
+    }
+
+    [Fact]
+    public void Arrange_refuses_a_folder_inside_itself_and_new_items_go_last()
+    {
+        using var dir = new TempDir();
+        var store = ProfileStore.Load(dir.File("s.json"));
+        var outer = store.AddFolder("Outer", null);
+        var inner = store.AddFolder("Inner", outer.Id);
+        Assert.Throws<InvalidOperationException>(() => store.Arrange(inner.Id, null, ["f:" + outer.Id]));
+
+        var x = store.Upsert(new SessionProfile { Name = "x", Host = "h", FolderId = outer.Id });
+        var y = store.Upsert(new SessionProfile { Name = "y", Host = "h", FolderId = outer.Id });
+        Assert.True(store.Get(y.Id)!.SortOrder > store.Get(x.Id)!.SortOrder);
+    }
+
+    [Fact]
+    public void Sort_alphabetically_resets_the_custom_order()
+    {
+        using var dir = new TempDir();
+        var store = ProfileStore.Load(dir.File("s.json"));
+        var names = new[] { "web-10", "web-2", "Alpha" };
+        var ids = names.Select(n => store.Upsert(new SessionProfile { Name = n, Host = "h" }).Id).ToList();
+        store.Arrange(null, null, ids.Select(i => "s:" + i).ToList());
+
+        store.SortAlphabetically();
+
+        Assert.Equal(["Alpha", "web-2", "web-10"], store.Snapshot().Sessions.OrderBy(s => s.SortOrder).Select(s => s.Name));
+    }
+}

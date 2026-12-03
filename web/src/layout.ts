@@ -112,5 +112,6 @@ function chunk<T>(items: T[], size: number): T[][] {
 export function groupColor(key: string): string {
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  return `hsl(${(h >>> 0) % 360} 62% 58%)`;
+  // Hues 30°–330° only: red is kept for errors and disconnected terminals.
+  return `hsl(${30 + ((h >>> 0) % 300)} 62% 58%)`;
 }

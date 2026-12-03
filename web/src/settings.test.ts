@@ -6,7 +6,7 @@ describe('settings from older versions', () => {
     const s = parseSettings(JSON.stringify({ restoreSessions: true, shortcuts: { toggleSftp: 'Ctrl+Shift+S' } }));
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(3);
   });
 
   it('keeps a shortcut the user chose', () => {
@@ -23,5 +23,13 @@ describe('settings from older versions', () => {
     const s = parseSettings(null);
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
+  });
+});
+
+describe('themes', () => {
+  it('old default terminal scheme follows the app theme; a chosen scheme is kept', () => {
+    expect(parseSettings(JSON.stringify({ version: 2, theme: 'Midnight' })).theme).toBe('Match app theme');
+    expect(parseSettings(JSON.stringify({ version: 2, theme: 'Gruvbox Dark' })).theme).toBe('Gruvbox Dark');
+    expect(parseSettings(null).appTheme).toBe('Midnight');
   });
 });

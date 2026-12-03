@@ -86,6 +86,9 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Drag onto a session tab** (e.g. *VPN*) to move items to that tab.
 - **F2** renames, **Delete** deletes (with confirmation), **Enter** connects.
 - **Search** filters by name, host or user.
+- **Order:** the sort button at the top of the list (↓ icon) chooses **A–Z** or **My own order**. In your own order, drag a session or folder onto the top or bottom edge of another to place it before or after; drop on the middle of a folder to put it inside. *Reset my order to A–Z* starts over.
+
+![Sort A–Z or your own order](screenshots/sort-menu.png)
 
 ## 4. Connect
 
@@ -94,7 +97,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Drag a session onto the terminal area** to open it exactly there.
 - Right-click a folder › **Open all in split view** to open a whole environment at once.
 
-The status bar shows the connection: user and host, the server IP, **PQ secure** when the key exchange is post-quantum, the cipher, the current folder, and whether folder tracking is on.
+The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with.
 
 If a connection drops, the terminal reconnects by itself and keeps its scrollback. After you type `exit`, press **Enter** to reconnect.
 
@@ -211,7 +214,23 @@ You can also point to an existing key file (it is only read, never changed) or i
 
 ## 12. Settings and appearance
 
-Sidebar › **Settings** (**Ctrl+,**): font and size (**Ctrl+=** / **Ctrl+-** / **Ctrl+0** to zoom), colour scheme and custom colours, cursor, scrollback, GPU or compatibility renderer, copy/paste behaviour, reopen sessions at start, show files automatically, VS Code path, and **every keyboard shortcut** (click a field, press the new keys).
+Sidebar › **Settings** (**Ctrl+,**). The window has five tabs:
+
+| Tab | What you set |
+|---|---|
+| **Appearance** | The **app theme** (colours of the whole window), terminal colours, font and size (**Ctrl+=** / **Ctrl+-** / **Ctrl+0** to zoom) |
+| **Terminal** | Cursor, scrollback, GPU or compatibility renderer, copy and paste behaviour, right click |
+| **Behavior** | Reopen sessions at start, show files automatically, session list order, VS Code path |
+| **Shortcuts** | Every keyboard shortcut (click a field, press the new keys) |
+| **Sessions** | Export, import, import from MobaXterm or `~/.ssh/config` |
+
+![Settings › Appearance: app themes](screenshots/settings-themes.png)
+
+**App themes.** Six are built in: **Midnight** (default), **Ocean**, **Forest**, **Sunset**, **Graphite** and **Daylight** (light). Click one and the whole window changes at once, so you can try them; **Save** keeps it, **Cancel** goes back. The terminal follows the app theme (*Colour scheme: Match app theme*), or you can pick a classic scheme (Solarized, Gruvbox, …) and override its background and text colours.
+
+**Your own theme.** Click **New theme** (it starts from the theme you have selected), name it and adjust its eight colours: background, panels, buttons & inputs, hover & selected, borders, text, secondary text and accent. The window behind updates as you go. **Save theme** adds it next to the built-in ones; your themes have edit and delete buttons.
+
+![The Daylight theme](screenshots/theme-daylight.png)
 
 Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder tracking, a command to run after login, environment variables, automatic reconnect, legacy algorithms for old devices.
 

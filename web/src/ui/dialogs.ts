@@ -76,13 +76,17 @@ export async function hostKeyDialog(d: { host: string; port: number; algorithm: 
   return r === 1;
 }
 
+let osName: 'windows' | 'linux' | 'macos' = 'windows';
+export const setOsName = (os: 'windows' | 'linux' | 'macos') => (osName = os);
+const keystoreName = () => ({ windows: 'your Windows account', macos: 'your macOS Keychain', linux: 'your desktop keyring' })[osName];
+
 export async function secretDialog(d: { session: string; prompt: string; offerSave: boolean }): Promise<{ value: string; save: boolean } | null> {
   const input = h('input', { type: 'password', class: 'input', autocomplete: 'off' });
   // Off by default: typing the password each time is the safer choice, and saving should be deliberate.
   const save = h('input', { type: 'checkbox', checked: false });
   const body = h('div', {},
     h('label', { class: 'field' }, h('span', {}, d.prompt), input),
-    d.offerSave ? h('label', { class: 'check' }, save, h('span', {}, 'Save it (encrypted for your Windows account) so I\'m not asked next time')) : null);
+    d.offerSave ? h('label', { class: 'check' }, save, h('span', {}, `Save it (encrypted for ${keystoreName()}) so I'm not asked next time`)) : null);
   const r = await modal(d.session, body, [{ label: 'Cancel' }, { label: 'Log in', kind: 'primary' }]);
   return r === 1 ? { value: input.value, save: d.offerSave && save.checked } : null;
 }

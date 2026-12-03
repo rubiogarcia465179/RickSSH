@@ -113,6 +113,8 @@ export class TermView {
       rightClickSelectsWord: false,
       smoothScrollDuration: 0,
     });
+    // The few pixels below the last row show the pane, not xterm's default black.
+    this.body.style.backgroundColor = String(themeFor(settings).background);
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
     const unicode = new Unicode11Addon();
@@ -334,6 +336,7 @@ export class TermView {
     o.cursorBlink = s.cursorBlink;
     o.scrollback = s.scrollback;
     o.theme = themeFor(s);
+    this.body.style.backgroundColor = String(o.theme.background);
     this.scheduleFit();
   }
 

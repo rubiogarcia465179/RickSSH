@@ -105,7 +105,7 @@ The client sends its preference lists; the first entry the server also supports 
 | 4 | `aes128-ctr`, `aes256-ctr` | With a separate MAC (SHA-2 HMAC, preferably the "encrypt-then-MAC" `-etm` variants). |
 | off | `3des-cbc`, `aes*-cbc`, `blowfish`, `arcfour`, `hmac-md5`, `hmac-sha1*` | Removed unless legacy is allowed. |
 
-**What the status bar shows.** After connecting, the status bar shows the negotiated key exchange, with **PQ secure** when it was a post-quantum hybrid; hover for the host key algorithm and cipher. In testing against OpenSSH 9.6 RickSSH negotiated `sntrup761x25519-sha512 / ssh-ed25519 / aes128-gcm@openssh.com`.
+**What the status bar shows.** After connecting, the status bar shows **KEX** (the negotiated key exchange, marked **PQ** when it is a post-quantum hybrid) and **Cipher** (the encryption in use). Hover KEX for the full algorithm names and the server's host key type, which proved the server's identity and is pinned in `known_hosts.json`. In testing against OpenSSH 9.6 RickSSH negotiated `sntrup761x25519-sha512 / ssh-ed25519 / aes128-gcm@openssh.com`.
 
 ## 4. Post-quantum cryptography (PQC)
 

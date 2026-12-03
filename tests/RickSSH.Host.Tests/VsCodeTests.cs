@@ -30,3 +30,27 @@ public class VsCodeTests
         Assert.Contains("gateway", ex.Message);
     }
 }
+
+public class InstallKeyTests
+{
+    private const string Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@pc";
+
+    [Fact]
+    public void Posix_command_is_idempotent_and_private()
+    {
+        var cmd = BridgeCore.PosixInstallKeyCommand(Key);
+        Assert.StartsWith("umask 077;", cmd);
+        Assert.Contains("grep -qxF '" + Key + "'", cmd);
+    }
+
+    [Fact]
+    public void Windows_command_is_encoded_powershell_covering_admins()
+    {
+        var cmd = BridgeCore.WindowsInstallKeyCommand(Key);
+        Assert.StartsWith("powershell -NoProfile -NonInteractive -EncodedCommand ", cmd);
+        var script = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(cmd.Split(' ').Last()));
+        Assert.Contains("$k='" + Key + "'", script);
+        Assert.Contains("administrators_authorized_keys", script);
+        Assert.Contains("authorized_keys", script);
+    }
+}

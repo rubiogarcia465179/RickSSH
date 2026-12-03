@@ -52,7 +52,8 @@ export class Sidebar {
         h('span', { class: 'spacer' }),
         iconButton('plus', 'New session', () => void app.newSession()),
         iconButton('folderPlus', 'New folder', () => void this.newFolder(null)),
-        iconButton('import', 'Import / export', (e) => this.importMenu(e))),
+        iconButton('import', 'Import / export', (e) => this.importMenu(e)),
+        this.sortButton),
       this.spacesEl,
       h('div', { class: 'sidebar-search' }, icon('search', 14), this.search),
       this.tree,
@@ -160,7 +161,12 @@ export class Sidebar {
     this.order = [];
     const { folders, sessions } = this.app.doc;
     const space = this.space;
-    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    const alpha = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    const manual = this.app.settings.sidebarSort === 'manual';
+    const byName = (a: { name: string; sortOrder?: number }, b: { name: string; sortOrder?: number }) =>
+      manual ? (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || alpha(a, b) : alpha(a, b);
+    this.sortButton.classList.toggle('on', manual);
+    this.sortButton.title = manual ? 'My own order: drag sessions and folders to arrange them (click to change)' : 'Sorted A–Z (click to change)';
     const inSpace = (x: { spaceId?: string | null }) => space === null || x.spaceId === space;
     const matches = (s: Profile) => inSpace(s) && (!this.filter || `${s.name} ${s.host} ${s.username}`.toLowerCase().includes(this.filter));
     const hasMatch = (folderId: string): boolean =>
@@ -233,9 +239,7 @@ export class Sidebar {
       h('span', { class: 'row-name' }, f.name),
       count ? h('span', { class: 'row-count' }, String(count)) : null);
     this.makeDraggable(row, item);
-    row.addEventListener('dragover', (e) => this.allowDrop(e, row));
-    row.addEventListener('dragleave', () => row.classList.remove('drop-into'));
-    row.addEventListener('drop', (e) => void this.dropOnFolder(e, f.id));
+    this.acceptDrops(row, item, f.parentId ?? null, f.spaceId ?? null);
     return row;
   }
 
@@ -288,6 +292,7 @@ export class Sidebar {
       h('span', { class: 'row-sub' }, s.host),
       s.hasSavedPassword || s.hasVaultKey || s.privateKeyPath ? h('span', { class: 'row-key', title: 'Credentials saved: connects without prompting' }, icon('key', 12)) : null);
     this.makeDraggable(row, item);
+    this.acceptDrops(row, item, s.folderId ?? null, s.spaceId ?? null);
     return row;
   }
 
@@ -357,6 +362,81 @@ export class Sidebar {
       e.dataTransfer!.setDragImage(ghost, 10, 10);
       setTimeout(() => ghost.remove());
       e.stopPropagation();
+    });
+  }
+
+  // ---------------------------------------------------------------- ordering
+
+  private readonly sortButton = iconButton('sortAz', 'Sort order', (e) => this.sortMenu(e));
+
+  private sortMenu(e: MouseEvent): void {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const manual = this.app.settings.sidebarSort === 'manual';
+    contextMenu(r.left, r.bottom + 4, [
+      { label: (manual ? '   ' : '✓ ') + 'Sort A–Z', action: () => this.setSort('alpha') },
+      { label: (manual ? '✓ ' : '   ') + 'My own order (drag and drop)', action: () => void this.setSort('manual') },
+      { separator: true, label: '' },
+      { label: 'Reset my order to A–Z', disabled: !manual, action: () => void rpc('profiles.sortAlpha').then(() => toast('Order reset to A–Z.')) },
+    ]);
+  }
+
+  private async setSort(mode: 'alpha' | 'manual'): Promise<void> {
+    if (mode === 'manual') {
+      // First time: start from the alphabetical order you were looking at, so nothing jumps.
+      const { sessions, folders } = this.app.doc;
+      if ([...sessions, ...folders].every((x) => !x.sortOrder)) await rpc('profiles.sortAlpha');
+      toast('My own order: drag sessions and folders up or down to arrange them.', 'info', 4000);
+    }
+    this.app.settings.sidebarSort = mode;
+    this.app.saveSettingsSoon();
+    this.render();
+  }
+
+  /** Children of a container, in the order shown (folders first). Top level = one tab's items. */
+  private siblings(parentId: string | null, spaceId: string | null): string[] {
+    const { sessions, folders } = this.app.doc;
+    const here = (x: { spaceId?: string | null }, p: string | null | undefined) => (p ?? null) === parentId && (parentId !== null || (x.spaceId ?? null) === spaceId);
+    const order = (a: { name: string; sortOrder?: number }, b: { name: string; sortOrder?: number }) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true });
+    return [
+      ...folders.filter((f) => here(f, f.parentId)).sort(order).map((f) => 'f:' + f.id),
+      ...sessions.filter((s) => here(s, s.folderId)).sort(order).map((s) => 's:' + s.id),
+    ];
+  }
+
+  /**
+   * Drop targets on rows. A–Z mode: drop on a folder = into it; on a session = into its folder.
+   * My own order: the top/bottom edge of a row = before/after it; the middle of a folder = into it.
+   */
+  private acceptDrops(row: HTMLElement, item: Item, parentId: string | null, spaceId: string | null): void {
+    const zone = (e: DragEvent): 'before' | 'after' | 'into' => {
+      const y = (e.clientY - row.getBoundingClientRect().top) / row.offsetHeight;
+      if (this.app.settings.sidebarSort !== 'manual') return 'into';
+      if (item.type === 'folder') return y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'into';
+      return y < 0.5 ? 'before' : 'after';
+    };
+    const clearMarks = () => row.classList.remove('drop-into', 'drop-before', 'drop-after');
+    row.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes(DRAG_MIME)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      clearMarks();
+      row.classList.add('drop-' + zone(e));
+    });
+    row.addEventListener('dragleave', clearMarks);
+    row.addEventListener('drop', (e) => {
+      const z = zone(e);
+      clearMarks();
+      if (z === 'into') {
+        void this.dropOnFolder(e, item.type === 'folder' ? item.id : parentId);
+        return;
+      }
+      const items = this.read(e);
+      if (!items || items.some((i) => keyOf(i) === keyOf(item))) return;
+      const moving = items.map(keyOf);
+      const keys = this.siblings(parentId, spaceId).filter((k) => !moving.includes(k));
+      keys.splice(keys.indexOf(keyOf(item)) + (z === 'after' ? 1 : 0), 0, ...moving);
+      rpc('profiles.arrange', { parentId, spaceId: parentId ? null : spaceId, keys }).catch((err) => toast((err as Error).message, 'error'));
     });
   }
 

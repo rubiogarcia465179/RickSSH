@@ -38,6 +38,9 @@ public interface IHostPlatform
 
     void OpenExternal(Uri url);
 
+    /// <summary>Matches the window's title bar to the app theme (light or dark), where the OS allows it.</summary>
+    void SetDarkTitleBar(bool dark) { }
+
     /// <summary>"windows", "linux" or "macos": the UI adapts shortcuts and labels.</summary>
     string OsName { get; }
 }

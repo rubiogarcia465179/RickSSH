@@ -5,7 +5,8 @@ import { parseSettings, type Settings } from './settings';
 import { comboFromEvent, findAction, type ActionId } from './shortcuts';
 import { PANE_MIME, shortPath, TermView, type TermHooks } from './terminals';
 import type { LocalAddress, Profile, ProfileDoc, TerminalInfo, TransferProgress } from './types';
-import { contextMenu, hostKeyDialog, promptDialog, secretDialog, toast } from './ui/dialogs';
+import { applyAppTheme, findAppTheme, isDark } from './appThemes';
+import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast } from './ui/dialogs';
 import { MultiExecBar } from './ui/multiexec';
 import { openSessionEditor } from './ui/sessionEditor';
 import { openSettingsDialog } from './ui/settingsDialog';
@@ -18,6 +19,7 @@ const GROUP_MIME = 'application/x-rickssh-group';
 const SESSION_MIME = 'application/x-rickssh';
 
 export interface InitData {
+  os?: 'windows' | 'linux' | 'macos';
   doc: ProfileDoc;
   settings: string | null;
   version: string;
@@ -103,6 +105,8 @@ export class App {
     root.style.setProperty('--sidebar-w', this.settings.sidebarWidth + 'px');
     root.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
 
+    this.applyTheme();
+    setOsName(init.os ?? 'windows');
     this.wireBridge();
     this.wireKeys();
     this.wireArrange();
@@ -721,8 +725,16 @@ export class App {
   }
 
   applySettings(): void {
+    this.applyTheme();
     for (const v of this.views) v.applySettings(this.settings);
     this.saveSettingsSoon();
+  }
+
+  /** Window colours (app theme) and a matching title bar. */
+  applyTheme(): void {
+    const t = findAppTheme(this.settings.appTheme, this.settings.customThemes);
+    applyAppTheme(t);
+    if (!isDev) void rpc('app.titleBar', { dark: isDark(t) }).catch(() => {});
   }
 
   saveSettingsSoon(): void {
@@ -972,14 +984,13 @@ export class App {
         h('span', { class: 'status-state ' + v.state }, stateText),
         h('span', { title: 'User, server and port' }, `${p.username ? p.username + '@' : ''}${p.host}:${p.port}`),
         resolved ? h('span', { title: `${p.host} resolves to this address` }, '→ ' + resolved) : null,
-        info?.keyExchange ? detail('KEX', info.keyExchange + (info.postQuantum ? ' (post-quantum)' : ''),
-          `Key exchange: ${info.keyExchange}${info.postQuantum ? '\nHybrid post-quantum: ML-KEM / NTRU Prime combined with X25519' : ''}`, info.postQuantum ? 'pq' : '') : null,
-        info?.cipher ? detail('Cipher', info.cipher, 'Encryption used for this connection') : null,
-        info?.hostKeyAlgorithm ? detail('Host key', info.hostKeyAlgorithm, "Type of the server's host key") : null,
-        server ? detail('Server', server, info!.serverVersion) : null,
-        v.state === 'open' && v.openedAt ? detail('Up', formatDuration(Date.now() - v.openedAt), 'Connected for') : null,
-        v.cwd ? h('span', { class: 'mono', title: `Current folder: ${v.cwd}\nDropped and pasted files go here` }, shortPath(v.cwd)) : null,
-        info ? h('span', { title: info.shellIntegration ? 'Shell integration on: the app follows your current folder' : 'Shell integration off: drops go to the SFTP folder or home' }, info.shellIntegration ? 'folder tracking on' : 'folder tracking off') : null);
+        // Short names in the bar, the full story in the tooltip (incl. the server's verified host key type).
+        info?.keyExchange ? detail('KEX', info.keyExchange.replace(/-sha\d+(@openssh\.com)?$/, '') + (info.postQuantum ? ' · PQ' : ''),
+          `Key exchange: ${info.keyExchange}${info.postQuantum ? '\nHybrid post-quantum: ML-KEM / NTRU Prime combined with X25519' : ''}${info.hostKeyAlgorithm ? `\nServer identity verified with its ${info.hostKeyAlgorithm} host key (pinned)` : ''}`, info.postQuantum ? 'pq' : '') : null,
+        info?.cipher ? detail('Cipher', info.cipher.replace(/@openssh\.com$/, ''), `Encryption: ${info.cipher}`) : null,
+        server ? detail('Server', server, info!.serverVersion, 'low') : null,
+        v.state === 'open' && v.openedAt ? detail('Up', formatDuration(Date.now() - v.openedAt), 'Connected for', 'low') : null,
+        v.cwd ? h('span', { class: 'mono status-cwd', title: `Current folder: ${v.cwd}\nDropped and pasted files go here` }, shortPath(v.cwd)) : null);
     }
     this.status.append(h('span', { class: 'spacer' }));
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');

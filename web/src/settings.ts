@@ -1,11 +1,21 @@
 import type { ITheme } from '@xterm/xterm';
+import { findAppTheme, terminalThemeFor, type AppTheme } from './appThemes';
 import { DEFAULT_SHORTCUTS, type ActionId } from './shortcuts';
+
+/** Terminal colour scheme that follows the app theme. */
+export const FOLLOW_APP = 'Match app theme';
 
 export interface Settings {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
+  /** Terminal colour scheme: FOLLOW_APP or one of THEMES. */
   theme: string;
+  /** App theme (window colours): a built-in or a custom theme name. */
+  appTheme: string;
+  customThemes: AppTheme[];
+  /** Session list order: A–Z, or your own order (drag and drop). */
+  sidebarSort: 'alpha' | 'manual';
   background: string;
   foreground: string;
   cursorStyle: 'block' | 'bar' | 'underline';
@@ -38,7 +48,10 @@ export const DEFAULT_SETTINGS: Settings = {
   fontFamily: "'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace",
   fontSize: 14,
   lineHeight: 1.1,
-  theme: 'Midnight',
+  theme: FOLLOW_APP,
+  appTheme: 'Midnight',
+  customThemes: [],
+  sidebarSort: 'alpha',
   background: '',
   foreground: '',
   cursorStyle: 'block',
@@ -54,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activeSpace: null,
   autoOpenFiles: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
-  version: 2,
+  version: 3,
   openProfiles: [],
   sidebarWidth: 260,
   sftpWidth: 380,
@@ -72,6 +85,11 @@ export function parseSettings(json: string | null): Settings {
       // Reconnecting at startup asked for passwords before any session was opened.
       settings.restoreSessions = false;
       settings.version = 2;
+    }
+    if ((raw.version ?? 1) < 3) {
+      // App themes arrived; the old default terminal scheme now simply follows the app theme.
+      if (!raw.theme || raw.theme === 'Midnight') settings.theme = FOLLOW_APP;
+      settings.version = 3;
     }
     return settings;
   } catch {
@@ -109,7 +127,7 @@ export const THEMES: Record<string, ITheme> = {
 };
 
 export function themeFor(s: Settings): ITheme {
-  const base = THEMES[s.theme] ?? THEMES.Midnight;
+  const base = s.theme === FOLLOW_APP || !THEMES[s.theme] ? terminalThemeFor(findAppTheme(s.appTheme, s.customThemes)) : THEMES[s.theme];
   return {
     ...base,
     background: s.background || base.background,

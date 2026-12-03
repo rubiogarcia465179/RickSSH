@@ -246,6 +246,15 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "folders.move":
                 _s.Profiles.MoveFolder(Str(p, "id"), OptStr(p, "parentId"));
                 return null;
+            case "profiles.arrange":
+                _s.Profiles.Arrange(OptStr(p, "parentId"), OptStr(p, "spaceId"), StrList(p, "keys"));
+                return null;
+            case "profiles.sortAlpha":
+                _s.Profiles.SortAlphabetically();
+                return null;
+            case "app.titleBar":
+                _ui.SetDarkTitleBar(p.GetProperty("dark").GetBoolean());
+                return null;
             case "folders.expand":
                 _s.Profiles.SetFolderExpanded(Str(p, "id"), p.GetProperty("expanded").GetBoolean());
                 return null;
@@ -464,10 +473,36 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             throw new InvalidOperationException("This session has no key configured. Add or generate one in the session editor first.");
         }
 
-        var q = RemotePath.ShellQuote(key.Trim());
-        var cmd = $"umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF {q} ~/.ssh/authorized_keys || echo {q} >> ~/.ssh/authorized_keys)";
+        var cmd = term.Connection.ServerVersion.Contains("Windows", StringComparison.OrdinalIgnoreCase)
+            ? WindowsInstallKeyCommand(key.Trim())
+            : PosixInstallKeyCommand(key.Trim());
         var (exit, output) = await term.Connection.RunAsync(cmd);
         return new { ok = exit == 0, output };
+    }
+
+    internal static string PosixInstallKeyCommand(string key)
+    {
+        var q = RemotePath.ShellQuote(key);
+        return $"umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF {q} ~/.ssh/authorized_keys || echo {q} >> ~/.ssh/authorized_keys)";
+    }
+
+    /// <summary>
+    /// Windows OpenSSH: the key goes into %USERPROFILE%\.ssh\authorized_keys, and for members of
+    /// Administrators into C:\ProgramData\ssh\administrators_authorized_keys (the only file
+    /// Windows OpenSSH reads for them), with the strict permissions sshd requires.
+    /// </summary>
+    internal static string WindowsInstallKeyCommand(string key)
+    {
+        var k = key.Replace("'", "''");
+        var script =
+            $"$k='{k}';" +
+            "function Add-Key($f){ if(-not (Test-Path $f) -or -not (Select-String -Path $f -SimpleMatch $k -Quiet)){ Add-Content -Path $f -Value $k -Encoding ascii } };" +
+            "$d=Join-Path $env:USERPROFILE '.ssh'; New-Item -ItemType Directory -Force -Path $d | Out-Null; Add-Key (Join-Path $d 'authorized_keys');" +
+            "$admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);" +
+            "if($admin){ $a=Join-Path $env:ProgramData 'ssh\\administrators_authorized_keys'; Add-Key $a; icacls $a /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null }";
+        // -EncodedCommand avoids every cmd.exe / PowerShell quoting pitfall.
+        var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        return $"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}";
     }
 
     /// <summary>Uploads to: an explicit folder, else the shell's current folder, else the SFTP panel's, else home.</summary>

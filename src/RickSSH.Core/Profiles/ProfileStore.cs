@@ -92,6 +92,8 @@ public sealed class ProfileStore
             }
             else
             {
+                // New sessions go last in their folder (for the custom order).
+                copy.SortOrder = NextOrderLocked(copy.FolderId, copy.SpaceId);
                 _doc.Sessions.Add(copy);
             }
 
@@ -205,6 +207,7 @@ public sealed class ProfileStore
                 folder.SpaceId = null;
             }
 
+            folder.SortOrder = NextOrderLocked(folder.ParentId, folder.SpaceId);
             _doc.Folders.Add(folder);
             SaveLocked();
         }
@@ -583,5 +586,123 @@ public sealed class ProfileStore
     private static SessionProfile Clone(SessionProfile p) =>
         JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(p, CoreJson.Default.SessionProfile), CoreJson.Default.SessionProfile)!;
 
-    private static SessionFolder Clone(SessionFolder f) => new() { Id = f.Id, Name = f.Name, ParentId = f.ParentId, SpaceId = f.SpaceId, Expanded = f.Expanded };
+    private static SessionFolder Clone(SessionFolder f) => new() { Id = f.Id, Name = f.Name, ParentId = f.ParentId, SpaceId = f.SpaceId, Expanded = f.Expanded, SortOrder = f.SortOrder };
+
+    /// <summary>Case-insensitive, with numbers compared by value: "web-2" before "web-10".</summary>
+    internal static int NaturalCompare(string? a, string? b)
+    {
+        a ??= "";
+        b ??= "";
+        int i = 0, j = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (char.IsAsciiDigit(a[i]) && char.IsAsciiDigit(b[j]))
+            {
+                int si = i, sj = j;
+                while (i < a.Length && char.IsAsciiDigit(a[i])) i++;
+                while (j < b.Length && char.IsAsciiDigit(b[j])) j++;
+                var na = a[si..i].TrimStart('0');
+                var nb = b[sj..j].TrimStart('0');
+                var c = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : string.CompareOrdinal(na, nb);
+                if (c != 0) return c;
+            }
+            else
+            {
+                var c = char.ToLowerInvariant(a[i]).CompareTo(char.ToLowerInvariant(b[j]));
+                if (c != 0) return c;
+                i++;
+                j++;
+            }
+        }
+
+        return (a.Length - i).CompareTo(b.Length - j);
+    }
+
+    private int NextOrderLocked(string? parentId, string? spaceId) =>
+        1 + Math.Max(
+            _doc.Sessions.Where(s => s.FolderId == parentId && (parentId is not null || s.SpaceId == spaceId)).Select(s => s.SortOrder).DefaultIfEmpty(0).Max(),
+            _doc.Folders.Where(f => f.ParentId == parentId && (parentId is not null || f.SpaceId == spaceId)).Select(f => f.SortOrder).DefaultIfEmpty(0).Max());
+
+    /// <summary>
+    /// Places items (in the given order) as the children of <paramref name="parentId"/> (or the top
+    /// level of <paramref name="spaceId"/>), moving them there if needed. This is what a drag and
+    /// drop in "your own order" mode does: the UI sends the container's new complete order.
+    /// Keys are "s:&lt;sessionId&gt;" or "f:&lt;folderId&gt;".
+    /// </summary>
+    public void Arrange(string? parentId, string? spaceId, IReadOnlyList<string> orderedKeys)
+    {
+        lock (_gate)
+        {
+            if (parentId is not null)
+            {
+                spaceId = (_doc.Folders.FirstOrDefault(f => f.Id == parentId) ?? throw new KeyNotFoundException(parentId)).SpaceId;
+            }
+            else if (spaceId is not null && _doc.Spaces.All(sp => sp.Id != spaceId))
+            {
+                throw new KeyNotFoundException(spaceId);
+            }
+
+            for (var i = 0; i < orderedKeys.Count; i++)
+            {
+                var key = orderedKeys[i];
+                var id = key[2..];
+                if (key.StartsWith("s:", StringComparison.Ordinal))
+                {
+                    var s = _doc.Sessions.FirstOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException(id);
+                    s.FolderId = parentId;
+                    s.SpaceId = spaceId;
+                    s.SortOrder = i + 1;
+                }
+                else
+                {
+                    var f = _doc.Folders.FirstOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException(id);
+                    for (var p = parentId; p is not null; p = _doc.Folders.FirstOrDefault(x => x.Id == p)?.ParentId)
+                    {
+                        if (p == f.Id)
+                        {
+                            throw new InvalidOperationException("A folder cannot be moved into itself.");
+                        }
+                    }
+
+                    f.ParentId = parentId;
+                    f.SortOrder = i + 1;
+                    ApplySpaceLocked(f.Id, spaceId);
+                }
+            }
+
+            SaveLocked();
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>Resets the custom order to alphabetical (folders first), in every folder.</summary>
+    public void SortAlphabetically()
+    {
+        lock (_gate)
+        {
+            var cmp = Comparer<string>.Create(NaturalCompare);
+            foreach (var group in _doc.Folders.GroupBy(f => (f.ParentId, f.ParentId is null ? f.SpaceId : null)))
+            {
+                var i = 0;
+                foreach (var f in group.OrderBy(f => f.Name, cmp))
+                {
+                    f.SortOrder = ++i;
+                }
+            }
+
+            foreach (var group in _doc.Sessions.GroupBy(s => (s.FolderId, s.FolderId is null ? s.SpaceId : null)))
+            {
+                var i = 0;
+                foreach (var s in group.OrderBy(s => s.Name, cmp))
+                {
+                    s.SortOrder = ++i;
+                }
+            }
+
+            SaveLocked();
+        }
+
+        Changed?.Invoke();
+    }
 }
