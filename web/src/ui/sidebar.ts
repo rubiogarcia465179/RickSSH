@@ -1,8 +1,8 @@
 import type { App } from '../app';
 import { rpc } from '../bridge';
-import { clear, h, icon, iconButton } from '../dom';
+import { append, clear, h, icon, iconButton } from '../dom';
 import type { Folder, Profile, Space } from '../types';
-import { confirmDialog, contextMenu, promptDialog, toast } from './dialogs';
+import { confirmDialog, contextMenu, promptDialog, toast, type MenuItem } from './dialogs';
 import { exportSessions, importSessions, openSettingsDialog } from './settingsDialog';
 
 const DRAG_MIME = 'application/x-rickssh';
@@ -19,6 +19,8 @@ export class Sidebar {
   readonly el: HTMLElement;
   private readonly spacesEl = h('div', { class: 'spaces', role: 'tablist', 'aria-label': 'Session tabs' });
   private readonly tree = h('div', { class: 'tree', role: 'tree', tabindex: '-1' });
+  /** Shown when several rows are selected: classify them into a tab, connect, or clear. */
+  private readonly selBar = h('div', { class: 'sel-bar', hidden: true });
   private readonly search: HTMLInputElement;
   private filter = '';
   private readonly selected = new Set<string>();
@@ -57,6 +59,7 @@ export class Sidebar {
       this.spacesEl,
       h('div', { class: 'sidebar-search' }, icon('search', 14), this.search),
       this.tree,
+      this.selBar,
       h('div', { class: 'sidebar-footer' },
         h('button', { class: 'btn plain small', onClick: () => void openSettingsDialog(app) }, icon('gear', 14), 'Settings')));
 
@@ -72,6 +75,10 @@ export class Sidebar {
     });
     this.tree.addEventListener('keydown', (e) => {
       if (e.key === 'Delete' && this.selected.size) void this.deleteSelected();
+      if (e.key === 'Escape' && this.selected.size) {
+        this.selected.clear();
+        this.renderTree();
+      }
       if (e.key === 'a' && e.ctrlKey) {
         e.preventDefault();
         this.order.forEach((i) => this.selected.add(keyOf(i)));
@@ -107,7 +114,7 @@ export class Sidebar {
         class: 'space' + (this.space === id ? ' on' : ''),
         role: 'tab',
         'aria-selected': String(this.space === id),
-        title: `${space?.name ?? 'All sessions'}: ${count} session(s), ${open} open`,
+        title: `${space?.name ?? 'All sessions'}: ${count} session(s), ${open} open` + (space ? '' : '\nTo classify: select sessions (Ctrl/Shift+click), then right-click › Move to a tab'),
         onClick: () => this.app.setSpace(id),
         onContextmenu: (e: MouseEvent) => {
           e.preventDefault();
@@ -185,6 +192,10 @@ export class Sidebar {
       }
     };
     renderLevel(null, 0);
+    // Rows that left the view (other tab, search) are no longer selected.
+    const visible = new Set(this.order.map(keyOf));
+    for (const k of [...this.selected]) if (!visible.has(k)) this.selected.delete(k);
+    this.renderSelBar();
 
     if (this.order.length === 0) {
       const name = this.app.doc.spaces.find((s) => s.id === space)?.name;
@@ -226,6 +237,7 @@ export class Sidebar {
           { label: 'New subfolder', action: () => void this.newFolder(f.id) },
           { label: 'Rename...', hint: 'F2', action: () => void this.renameFolder(f) },
           { label: 'Move to top level', disabled: !f.parentId, action: () => void rpc('folders.move', { id: f.id, parentId: null }) },
+          ...this.tabItems([item]),
           { separator: true, label: '' },
           { label: 'Delete folder...', danger: true, action: () => void this.deleteFolder(f) },
         ]);
@@ -266,9 +278,12 @@ export class Sidebar {
       onContextmenu: (e: MouseEvent) => {
         e.preventDefault();
         if (!this.selected.has(keyOf(item))) this.select(item, new MouseEvent('click'));
-        const many = this.selectedItems().length > 1;
+        const items = this.selectedItems();
+        const many = items.length > 1;
         contextMenu(e.clientX, e.clientY, many ? [
-          { label: `Connect ${this.selectedItems().filter((i) => i.type === 'session').length} sessions`, action: () => void this.openSelected() },
+          { label: `Connect ${items.filter((i) => i.type === 'session').length} sessions`, action: () => void this.openSelected() },
+          ...this.tabItems(items),
+          { separator: true, label: '' },
           { label: 'Delete selected...', danger: true, action: () => void this.deleteSelected() },
         ] : [
           { label: 'Connect', hint: 'Enter', action: () => void this.app.open(s.id) },
@@ -277,9 +292,9 @@ export class Sidebar {
           { label: 'Edit...', action: () => void this.app.editSession(s.id) },
           { label: 'Rename...', hint: 'F2', action: () => void this.rename(s) },
           { label: 'Duplicate', action: () => void rpc('profiles.duplicate', { id: s.id }) },
-          { label: 'Move to tab', disabled: this.app.doc.spaces.length === 0, action: () => this.moveToTabMenu(e, [item]) },
           { label: 'Copy address', action: () => void rpc('clip.writeText', { text: `${s.username ? s.username + '@' : ''}${s.host}` }) },
           { label: 'Forget host key', action: () => void rpc('knownhosts.forget', { host: s.host, port: s.port }).then(() => toast('Host key forgotten; you will be asked to verify it on the next connection.')) },
+          ...this.tabItems([item]),
           { separator: true, label: '' },
           { label: 'Delete...', hint: 'Del', danger: true, action: () => void this.deleteSelected() },
         ]);
@@ -341,11 +356,73 @@ export class Sidebar {
     this.selected.clear();
   }
 
-  private moveToTabMenu(e: MouseEvent, items: Item[]): void {
-    setTimeout(() => contextMenu(e.clientX + 8, e.clientY + 8, [
-      { label: '(none: only under All)', action: () => void rpc('spaces.assign', { items, spaceId: null }) },
-      ...this.app.doc.spaces.map((s) => ({ label: s.name, action: () => void rpc('spaces.assign', { items, spaceId: s.id }) })),
-    ]));
+  // ---------------------------------------------------------------- classify into tabs
+
+  /** Tab a session or folder is in (null = in no tab, only under "All"). */
+  private spaceOf(i: Item): string | null {
+    const x = i.type === 'session' ? this.app.doc.sessions.find((s) => s.id === i.id) : this.app.doc.folders.find((f) => f.id === i.id);
+    return x?.spaceId ?? null;
+  }
+
+  /** Menu entries that put the items in a tab: one per tab, a new tab, or out of their tab. */
+  private tabItems(items: Item[]): MenuItem[] {
+    const spaces = items.map((i) => this.spaceOf(i));
+    const allIn = (id: string | null) => spaces.every((x) => x === id);
+    return [
+      { separator: true, label: '' },
+      ...this.app.doc.spaces.map((sp) => ({
+        label: allIn(sp.id) ? `✓ In "${sp.name}"` : `Move to "${sp.name}"`,
+        disabled: allIn(sp.id),
+        action: () => void this.assign(items, sp.id),
+      })),
+      { label: 'Move to a new tab...', action: () => void this.assignToNewTab(items) },
+      ...(spaces.some((x) => x !== null) ? [{ label: 'Take out of its tab (only under All)', action: () => void this.assign(items, null) }] : []),
+    ];
+  }
+
+  private async assign(items: Item[], spaceId: string | null): Promise<void> {
+    try {
+      await rpc('spaces.assign', { items, spaceId });
+    } catch (err) {
+      toast((err as Error).message, 'error');
+      return;
+    }
+    // Under "All" the rows stay visible (with a tab badge); inside a tab they move out of sight.
+    if (this.space !== null && spaceId !== this.space) this.selected.clear();
+    const name = this.app.doc.spaces.find((s) => s.id === spaceId)?.name;
+    const what = items.length === 1 ? (items[0].type === 'folder' ? 'Folder' : 'Session') : `${items.length} items`;
+    toast(name ? `${what} moved to "${name}".` : `${what} taken out of its tab (still under All).`, 'success');
+  }
+
+  private async assignToNewTab(items: Item[]): Promise<void> {
+    const name = await promptDialog('New session tab', 'Tab name (e.g. Work, Home, Customer X)');
+    if (!name?.trim()) return;
+    const sp = await rpc<Space>('spaces.add', { name });
+    await this.assign(items, sp.id);
+  }
+
+  private renderSelBar(): void {
+    const items = this.selectedItems();
+    clear(this.selBar);
+    this.selBar.hidden = items.length < 2;
+    if (this.selBar.hidden) return;
+    const sessions = items.filter((i) => i.type === 'session').length;
+    const moveBtn = h('button', { class: 'btn primary small', title: 'Put the selected sessions in a tab (Work, Home...)', onClick: () => {
+      const r = moveBtn.getBoundingClientRect();
+      contextMenu(r.left, r.top, this.tabItems(items).slice(1));
+      // Open upwards: the bar sits at the bottom of the sidebar.
+      const m = document.querySelector('.context-menu') as HTMLElement | null;
+      if (m) m.style.top = Math.max(4, r.top - m.offsetHeight - 4) + 'px';
+    } }, icon('folder', 13), 'Move to tab');
+    append(this.selBar,
+      h('span', { class: 'sel-count' }, `${items.length} selected`),
+      iconButton('close', 'Clear selection (Esc)', () => {
+        this.selected.clear();
+        this.renderTree();
+      }),
+      h('div', { class: 'sel-actions' },
+        moveBtn,
+        sessions ? h('button', { class: 'btn plain small', title: 'Connect the selected sessions', onClick: () => void this.openSelected() }, 'Connect') : null));
   }
 
   // ---------------------------------------------------------------- drag and drop
@@ -475,9 +552,7 @@ export class Sidebar {
   private async dropOnSpace(e: DragEvent, spaceId: string | null): Promise<void> {
     const items = this.read(e);
     if (!items) return;
-    await rpc('spaces.assign', { items, spaceId });
-    const name = this.app.doc.spaces.find((s) => s.id === spaceId)?.name;
-    toast(name ? `Moved ${items.length} item(s) to "${name}".` : `Removed ${items.length} item(s) from their tab.`);
+    await this.assign(items, spaceId);
   }
 
   // ---------------------------------------------------------------- commands

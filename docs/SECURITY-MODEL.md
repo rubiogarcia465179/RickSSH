@@ -182,7 +182,7 @@ flowchart TD
 | **Password** | Sent inside the encrypted, server-verified channel. | Fine with strong, unique passwords; a compromised server learns it. |
 | **Keyboard-interactive** | The server asks questions (password, one-time code). RickSSH answers password prompts from the vault and asks you for anything else. | For 2FA/OTP setups. |
 
-**Auto** mode tries, in order: the session's key (vault or file), then default keys (`~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa`, read only), then the saved password, then keyboard-interactive.
+**Auto** mode uses the session's key if one is set (vault or file), then the password (saved, or asked once), then keyboard-interactive. If the key is refused and no password is saved, RickSSH asks for the password and tries again. Default keys in `~/.ssh` are **not** tried unless you pick one in the session: every refused key counts as a failed login attempt on the server (`MaxAuthTries`, fail2ban), and on servers that allow only `publickey,password` it used to end the login before the password was asked.
 
 **Keys in RickSSH:**
 - *Key file on disk:* RickSSH only reads it.

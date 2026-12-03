@@ -62,7 +62,7 @@ Building from source instead: see the [README](../README.md#get-it).
 3. **Authentication:** choose how to log in.
    - *Password:* type it and it is saved encrypted for your account only. Next time, a double-click connects without asking.
    - *Key:* choose a key file, import one into the vault, or **Generate new key**.
-   - *Automatic* (default) tries your keys first, then the saved password.
+   - *Automatic* (default): uses the session's key if you set one, otherwise the password (asked once, saved if you tick *Save*). If the key is refused, RickSSH asks for the password instead. Keys in your `~/.ssh` folder are only used when you pick one here.
 4. Click **Save and connect**.
 
 ![Authentication page](screenshots/editor-auth.png)
@@ -84,6 +84,10 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Drag** a session onto a folder to move it; drag a folder onto another folder to nest it; drop on empty space to move to the top level.
 - **Select several:** Ctrl+click to add, Shift+click for a range, Ctrl+A for all, then drag them together.
 - **Drag onto a session tab** (e.g. *VPN*) to move items to that tab.
+
+**Classify sessions into tabs from *All*:** select the sessions (Ctrl+click, Shift+click or Ctrl+A). A bar appears at the bottom of the list: **Move to tab** lists your tabs (*Move to "Work"*, *Move to "Home"*…), *Move to a new tab...* creates one and moves them there, and *Take out of its tab* leaves them only under *All*. The same entries are in the right-click menu of a session, a folder or a selection. Under *All* the sessions stay visible with their new tab's badge, so you can keep sorting; **Esc** clears the selection.
+
+![Select sessions under All and move them to a tab](screenshots/classify-tabs.png)
 - **F2** renames, **Delete** deletes (with confirmation), **Enter** connects.
 - **Search** filters by name, host or user.
 - **Order:** the sort button at the top of the list (↓ icon) chooses **A–Z** or **My own order**. In your own order, drag a session or folder onto the top or bottom edge of another to place it before or after; drop on the middle of a folder to put it inside. *Reset my order to A–Z* starts over.
@@ -282,6 +286,7 @@ All of them can be changed in Settings.
 | Symptom | What to do |
 |---|---|
 | "Authentication failed" | Check user and password/key in the editor. For keys, the server needs the public key in `~/.ssh/authorized_keys` (use *Install on server*). |
+| "This server accepts only SSH keys" | The server has password login turned off. Choose your private key in the session editor › *Authentication* (or log in once some other way and use *Install on server*). |
 | "Host key changed" warning | The server was reinstalled, or someone is intercepting. Verify the fingerprint on the server; if expected, accept; to start over, right-click the session › *Forget host key*. |
 | Old router/switch will not connect | Session editor › *Advanced* › *Allow legacy algorithms*. |
 | Dropped files went to the home folder | Folder tracking works with bash and zsh on Linux/Unix servers. With other shells, files go to the folder shown in the file browser. |

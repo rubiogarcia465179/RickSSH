@@ -676,6 +676,8 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
     private static string Friendly(Exception ex) => ex switch
     {
+        Renci.SshNet.Common.SshAuthenticationException when ex.Message.EndsWith("(publickey).", StringComparison.Ordinal) =>
+            "Authentication failed: this server accepts only SSH keys, and no key was accepted. Choose the private key in Edit session › Authentication.",
         Renci.SshNet.Common.SshAuthenticationException => "Authentication failed: " + ex.Message,
         Renci.SshNet.Common.SshConnectionException => "Connection failed: " + ex.Message,
         System.Net.Sockets.SocketException => "Network error: " + ex.Message,

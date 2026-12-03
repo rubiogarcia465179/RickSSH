@@ -114,7 +114,7 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
 
       return h('div', { class: 'form' },
         field('Method', select<AuthKind>(p.auth, [
-          ['Auto', 'Automatic: key, then password, then interactive'],
+          ['Auto', 'Automatic: the key below if set, otherwise password'],
           ['Password', 'Password'],
           ['PrivateKey', 'Private / public key'],
           ['KeyboardInteractive', 'Keyboard-interactive (one-time codes)'],

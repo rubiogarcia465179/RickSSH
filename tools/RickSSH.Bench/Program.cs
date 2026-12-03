@@ -20,6 +20,12 @@ if (args is ["--print-injection"])
     return 0;
 }
 
+if (args is ["--auth-check", var ah, var ap, var au, var apw, .. var rest])
+{
+    // Login paths of "Automatic" sessions against a real server (e.g. one that allows only publickey,password).
+    return await AuthCheck.RunAsync(ah, int.Parse(ap), au, apw, rest.FirstOrDefault());
+}
+
 if (args.Length < 4)
 {
     Console.Error.WriteLine("usage: RickSSH.Bench <host> <port> <user> <private-key-file> [MiB=256]");
@@ -258,4 +264,66 @@ sealed class NoProtector : ISecretProtector
     public byte[] Protect(byte[] plain) => plain;
 
     public byte[] Unprotect(byte[] cipher) => cipher;
+}
+
+static class AuthCheck
+{
+    public static async Task<int> RunAsync(string host, int port, string user, string password, string? refusedKey)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rickssh-authcheck-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        var store = ProfileStore.Load(Path.Combine(dir, "s.json"));
+        var vault = new CredentialVault(Path.Combine(dir, "v.bin"), new NoProtector());
+        var known = new KnownHostsStore(Path.Combine(dir, "k.json"));
+        var fails = 0;
+
+        async Task Case(string name, SessionProfile p, string? savedPassword, int expectedPrompts)
+        {
+            p = store.Upsert(p);
+            if (savedPassword is not null)
+            {
+                vault.Set(SecretKeys.Password(p.Id), savedPassword);
+            }
+
+            var prompts = new AnswerWith(password);
+            try
+            {
+                using var conn = await new SshConnector(store, vault, known, prompts).ConnectAsync(p, default);
+                var okCount = prompts.Asked.Count == expectedPrompts;
+                fails += okCount ? 0 : 1;
+                Console.WriteLine($"{(okCount ? "PASS" : "FAIL")} {name}: connected, prompts: [{string.Join(" | ", prompts.Asked)}]");
+            }
+            catch (Exception e)
+            {
+                fails++;
+                Console.WriteLine($"FAIL {name}: {e.GetType().Name}: {e.Message} (prompts: [{string.Join(" | ", prompts.Asked)}])");
+            }
+        }
+
+        SessionProfile Auto(string? key = null) => new() { Name = "auth", Host = host, Port = port, Username = user, Auth = AuthKind.Auto, PrivateKeyPath = key };
+        await Case("Automatic, no key, nothing saved -> asks the password once", Auto(), null, 1);
+        await Case("Automatic, no key, password saved -> no prompt", Auto(), password, 0);
+        if (refusedKey is not null)
+        {
+            await Case("Automatic, key refused, nothing saved -> asks the password, retries", Auto(refusedKey), null, 1);
+            await Case("Automatic, key refused, password saved -> no prompt", Auto(refusedKey), password, 0);
+        }
+
+        await Case("Password method, nothing saved -> asks once", new SessionProfile { Name = "pw", Host = host, Port = port, Username = user, Auth = AuthKind.Password }, null, 1);
+        Directory.Delete(dir, true);
+        return fails == 0 ? 0 : 1;
+    }
+
+    private sealed class AnswerWith(string password) : IConnectPrompts
+    {
+        public List<string> Asked { get; } = new();
+
+        public Task<bool> ConfirmHostKeyAsync(HostKeyInfo key, HostKeyStatus status, string? previousSha256) => Task.FromResult(true);
+
+        public Task<SecretAnswer?> AskSecretAsync(string sessionName, string prompt, bool offerSave)
+        {
+            Asked.Add(prompt);
+            return Task.FromResult<SecretAnswer?>(new SecretAnswer(password, false));
+        }
+    }
 }

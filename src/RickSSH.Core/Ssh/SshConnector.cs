@@ -96,7 +96,19 @@ public sealed class SshConnector
         SshClient client;
         try
         {
-            client = await ConnectVerifiedAsync(profile, MakeInfo, ct).ConfigureAwait(false);
+            try
+            {
+                client = await ConnectVerifiedAsync(profile, MakeInfo, ct).ConfigureAwait(false);
+            }
+            catch (SshAuthenticationException) when (profile.Auth == AuthKind.Auto && secrets.Password is null && secrets.Keys.Count > 0)
+            {
+                // The session's key was refused and no password is saved: ask for it and try again, like OpenSSH.
+                var answer = await _prompts.AskSecretAsync(profile.Name, $"The key was refused. Password for {profile.Username}@{profile.Host}", offerSave: true).ConfigureAwait(false)
+                             ?? throw new OperationCanceledException("Login cancelled.");
+                secrets.Password = answer.Value;
+                secrets.SavePassword = answer.Save;
+                client = await ConnectVerifiedAsync(profile, MakeInfo, ct).ConfigureAwait(false);
+            }
         }
         catch
         {
@@ -231,35 +243,18 @@ public sealed class SshConnector
                 keyText = await File.ReadAllTextAsync(p.PrivateKeyPath).ConfigureAwait(false);
             }
 
+            // Only the key set in the session. Default keys (~/.ssh/id_rsa...) are not tried on their own:
+            // a refused key is a failed login attempt, and on servers that allow only publickey,password
+            // (Ubuntu 22.04+) it used to end in "Permission denied (publickey)" before the password was asked.
             if (keyText is not null)
             {
                 s.Keys.Add(await LoadKeyAsync(p, keyText, passphrase).ConfigureAwait(false));
             }
-            else if (p.Auth == AuthKind.Auto)
-            {
-                // Same defaults as OpenSSH, read only.
-                var sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
-                foreach (var name in new[] { "id_ed25519", "id_ecdsa", "id_rsa" })
-                {
-                    var path = Path.Combine(sshDir, name);
-                    if (!File.Exists(path))
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        s.Keys.Add(new PrivateKeyFile(path, passphrase));
-                    }
-                    catch (SshException)
-                    {
-                        // Encrypted default key without a saved passphrase: skip, don't nag.
-                    }
-                }
-            }
         }
 
-        if (p.Auth == AuthKind.Password && s.Password is null)
+        // Password sessions, and Automatic ones without a key: the password is the way in, so ask for
+        // it up front (keyboard-interactive reuses it for "Password:" prompts).
+        if (s.Password is null && (p.Auth == AuthKind.Password || p.Auth == AuthKind.Auto && s.Keys.Count == 0))
         {
             var answer = await _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: true).ConfigureAwait(false)
                          ?? throw new OperationCanceledException("Login cancelled.");

@@ -86,6 +86,11 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .row.session.open .live-dot { background: var(--ok); }
 .row.session.connecting .live-dot { background: var(--warn); }
 .sidebar-footer { border-top: 1px solid var(--line); padding: 6px 8px; }
+.sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-top: 1px solid var(--line); background: var(--bg-2); }
+.sel-actions { display: flex; gap: 6px; flex-basis: 100%; }
+.sel-bar[hidden] { display: none; }
+.sel-bar .sel-count { flex: 1; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sel-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
 
 /* ---------- tabs */
 .tabbar { display: flex; align-items: center; background: var(--bg-1); border-bottom: 1px solid var(--line); min-height: 34px; }

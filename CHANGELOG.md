@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+- **Password logins that failed with "Permission denied (publickey)":** *Automatic* sessions also tried the default
+  keys in `~/.ssh` and only used a password when one was saved, so servers that allow just `publickey,password`
+  (Ubuntu 22.04+, many others) refused the key and the login ended before the password was asked. Now only the key
+  set in the session is tried; without one the password is asked (once, optionally saved); a refused key falls
+  back to the password. A server that accepts only keys gets a clear message.
+- **Classify sessions into tabs:** select sessions under *All* (Ctrl/Shift+click) and use the new selection bar or
+  the right-click menu: *Move to "Work"*, *Move to a new tab...*, *Take out of its tab*. Also for folders.
+- Test harness: port 2224 (colourless prompt) is part of `scripts/test-sshd.sh`; the E2E uses a fixed session
+  fixture and a clean iteration folder on every run; `RickSSH.Bench --auth-check` checks the login paths.
 - **Coloured prompt on servers whose prompt has none** (macOS zsh, root on Ubuntu, …): `user@host` now shows in the
   terminal theme's prompt colour and the folder in blue, so the prompt stands out from the output and changes with
   the theme. Only in that terminal's memory; prompts that already have colours are untouched; can be turned off.
