@@ -37,4 +37,6 @@ The E2E test drives the **real, published app** through the WebView2 DevTools pr
 
 Host-key prompts are answered by the harness (a person does this in real use); the slow-answer case is covered by the benchmark with `RICKSSH_BENCH_TRUST_DELAY_MS=12000`.
 
+**Documentation screenshots:** `tests/e2e/docshots.sh` (same setup as the E2E run) regenerates `docs/screenshots` from the real app, one fresh launch per phase. Your user name, the test folder and this PC's IP addresses are replaced with demo values before each capture; review the pictures before committing them.
+
 The history of what these rounds found and fixed is in [PERFORMANCE.md](PERFORMANCE.md#what-testing-found-and-fixed).

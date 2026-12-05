@@ -348,7 +348,7 @@ export class SftpPanel {
     const files = this.selection().filter((e) => !e.isDirectory || this.selection().length > 1);
     this.actions.append(
       h('button', {
-        class: 'btn primary vscode-btn',
+        class: 'btn vscode-btn',
         title: `Open ${folder.path} in Visual Studio Code (Remote-SSH)`,
         onClick: () => void this.app.openVsCode(this.view, folder.path),
       }, icon('code', 15), h('span', {}, 'Open in Visual Studio Code'), h('span', { class: 'vscode-folder' }, folder.name)),

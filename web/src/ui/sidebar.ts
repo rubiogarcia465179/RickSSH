@@ -120,7 +120,7 @@ export class Sidebar {
           e.preventDefault();
           if (space) this.spaceMenu(e, space);
         },
-      }, h('span', {}, space?.name ?? 'All'), open ? h('span', { class: 'space-open' }, String(open)) : null);
+      }, h('span', {}, space?.name ?? 'All'), open && id !== null && this.space !== id ? h('span', { class: 'space-open', title: `${open} terminal(s) open in this tab` }, String(open)) : null);
       el.addEventListener('dragover', (e) => this.allowDrop(e, el));
       el.addEventListener('dragleave', () => el.classList.remove('drop-into'));
       el.addEventListener('drop', (e) => void this.dropOnSpace(e, id));
@@ -267,8 +267,8 @@ export class Sidebar {
       tabindex: '0',
       draggable: 'true',
       'data-id': s.id,
-      title: `${s.username ? s.username + '@' : ''}${s.host}:${s.port}${spaceName ? `  [${spaceName}]` : ''}${s.notes ? '\n' + s.notes : ''}\nDouble-click to connect`,
-      style: { paddingLeft: 8 + depth * 14 + 14 + 'px' },
+      title: `${s.username ? s.username + '@' : ''}${s.host}:${s.port}${spaceName ? `  [${spaceName}]` : ''}${s.notes ? '\n' + s.notes : ''}${s.hasSavedPassword || s.hasVaultKey || s.privateKeyPath ? '\nCredentials saved: connects without prompting' : ''}\nDouble-click to connect`,
+      style: { paddingLeft: 49 + depth * 14 + 'px' },
       onClick: (e: MouseEvent) => this.select(item, e),
       onDblclick: () => void this.app.open(s.id),
       onKeydown: (e: KeyboardEvent) => {
@@ -301,11 +301,9 @@ export class Sidebar {
       },
     },
       h('span', { class: 'live-dot' }),
-      icon('server', 15),
       h('span', { class: 'row-name' }, s.name),
       spaceName ? h('span', { class: 'row-space' }, spaceName) : null,
-      h('span', { class: 'row-sub' }, s.host),
-      s.hasSavedPassword || s.hasVaultKey || s.privateKeyPath ? h('span', { class: 'row-key', title: 'Credentials saved: connects without prompting' }, icon('key', 12)) : null);
+      h('span', { class: 'row-sub' }, s.host));
     this.makeDraggable(row, item);
     this.acceptDrops(row, item, s.folderId ?? null, s.spaceId ?? null);
     return row;

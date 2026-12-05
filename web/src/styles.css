@@ -81,7 +81,6 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .row-name { overflow: hidden; text-overflow: ellipsis; }
 .row-sub { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 1; text-align: right; }
 .row-count { margin-left: auto; color: var(--muted); font-size: 11px; }
-.row-key svg { color: var(--accent-2); }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: -12px; margin-right: 0; flex: none; }
 .row.session.open .live-dot { background: var(--ok); }
 .row.session.connecting .live-dot { background: var(--warn); }
@@ -135,7 +134,11 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .pane[data-state='closed'] .pane-title { color: var(--danger); }
 .pane-body { position: relative; flex: 1; min-height: 0; padding: 4px 0 0 6px; }
 .pane-body .xterm { height: 100%; }
-.pane-body .xterm-viewport { scrollbar-width: thin; }
+/* Thin scrollbars without arrow buttons (Chromium ignores the ::-webkit rules once scrollbar-width is set). */
+.pane-body .xterm-viewport::-webkit-scrollbar { width: 8px; }
+.pane-body .xterm-viewport::-webkit-scrollbar-button { display: none; }
+.pane-body .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+.pane-body .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .search-bar { position: absolute; top: 6px; right: 18px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
 .search-bar .input { width: 200px; padding: 3px 6px; }
 .search-bar .mini { display: flex; align-items: center; gap: 2px; font-size: 11px; color: var(--muted); }
@@ -243,8 +246,8 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .toast.out { opacity: 0; }
 
 /* ---------- session tabs (spaces) */
-.spaces { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; }
-.space { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--bg-2); color: var(--muted); border-radius: var(--radius); padding: 3px 9px; font-size: 12px; cursor: pointer; }
+.spaces { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 8px 6px; }
+.space { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--bg-2); color: var(--muted); border-radius: var(--radius); padding: 3px 6px; font-size: 12px; cursor: pointer; }
 .space:hover { color: var(--text); }
 .space.on { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
 .space.drop-into { outline: 2px dashed var(--accent); outline-offset: 1px; color: var(--text); }

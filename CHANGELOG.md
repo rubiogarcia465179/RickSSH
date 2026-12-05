@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Calmer window (design pass):** session rows drop the server and key icons repeated on every row (saved
+  credentials are in the row's tooltip), and session names line up with folder names. Session tabs show a count
+  only for terminals running in *other* tabs, so the row fits on one line. "Open in Visual Studio Code" in the
+  Files panel is now a normal button instead of the loudest thing on screen. The version moved from the status bar
+  to the Settings title. Terminal scrollbars lost their arrow buttons.
+- **Documentation screenshots without personal data:** `tests/e2e/docshots.sh` regenerates them from the real
+  app and replaces the local user name, test folder and this PC's IP addresses with demo values.
 - **Pasting looks finished at once:** bash 5.1+ and zsh 5.1+ (Ubuntu 22.04+, macOS) kept pasted text highlighted
   until the next key press, so the terminal looked stuck. Shell integration now turns that highlight off
   (`enable-active-region off`, `zle_highlight+=(paste:none)`), in the shell's memory only. Bracketed paste stays on,

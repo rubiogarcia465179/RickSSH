@@ -998,7 +998,6 @@ export class App {
       const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
       this.status.append(h('span', { class: 'status-xfer' }, icon('upload', 12), `${running.length} transfer(s) · ${formatBytes(speed)}/s`));
     }
-    this.status.append(h('span', { class: 'muted' }, `RickSSH ${this.version}`));
   }
 
   /** The files panel's width, keeping at least 320 pixels for the terminal. */
