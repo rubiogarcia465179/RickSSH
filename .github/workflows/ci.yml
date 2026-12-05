@@ -26,7 +26,7 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wwwroot
           path: src/RickSSH.App/wwwroot
@@ -72,7 +72,7 @@ jobs:
           name: wwwroot
           path: src/RickSSH.App/wwwroot
       - run: dotnet publish ${{ matrix.project }} -c Release -r ${{ matrix.rid }} -p:SkipWebBuild=true -p:PublishReadyToRun=false -o out/${{ matrix.rid }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: RickSSH-${{ matrix.rid }}
           path: out/${{ matrix.rid }}
