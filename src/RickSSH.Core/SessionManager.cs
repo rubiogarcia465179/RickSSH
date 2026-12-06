@@ -220,11 +220,6 @@ public sealed class SessionManager : IDisposable
             conn.Tunnels.StartX11(profile.X11);
         }
 
-        if (profile.Advanced.PrewarmSftp)
-        {
-            conn.PrewarmSftp();
-        }
-
         return conn;
     }
 

@@ -28,7 +28,6 @@ export interface AdvancedSettings {
   shellIntegration: ShellIntegrationMode;
   startupCommand?: string | null;
   autoReconnect: boolean;
-  prewarmSftp: boolean;
   preferFastCiphers: boolean;
   allowLegacyAlgorithms: boolean;
   alwaysNewConnection: boolean;
@@ -173,7 +172,6 @@ export function blankProfile(folderId: string | null, spaceId: string | null = n
       shellIntegration: 'Auto',
       startupCommand: null,
       autoReconnect: true,
-      prewarmSftp: true,
       preferFastCiphers: true,
       allowLegacyAlgorithms: false,
       alwaysNewConnection: false,

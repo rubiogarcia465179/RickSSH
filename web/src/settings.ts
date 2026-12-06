@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   foreground: '',
   cursorStyle: 'block',
   cursorBlink: true,
-  scrollback: 20000,
+  scrollback: 10000,
   copyOnSelect: false,
   smartCopyPaste: true,
   rightClick: 'menu',
@@ -79,7 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   highlightKeywords: true,
   serverStats: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
-  version: 5,
+  version: 6,
   openProfiles: [],
   sidebarWidth: 260,
   shortcuts: { ...DEFAULT_SHORTCUTS },
@@ -120,6 +120,12 @@ export function parseSettings(json: string | null): Settings {
       // Terminals now arrange themselves side by side (grouped by server, Snap style) by default.
       settings.viewMode = 'split';
       settings.version = 5;
+    }
+    if ((raw.version ?? 1) < 6) {
+      // Lighter: the default history went from 20 000 to 10 000 lines (half the memory). A value
+      // the user chose is kept.
+      if (raw.scrollback === 20000) settings.scrollback = 10000;
+      settings.version = 6;
     }
     return settings;
   } catch {

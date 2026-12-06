@@ -6,7 +6,7 @@ describe('settings from older versions', () => {
     const s = parseSettings(JSON.stringify({ restoreSessions: true, shortcuts: { toggleSftp: 'Ctrl+Shift+S' } }));
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
-    expect(s.version).toBe(5);
+    expect(s.version).toBe(6);
     expect(s.viewMode).toBe('split'); // side by side (Snap style) is the default now
   });
 
@@ -41,5 +41,11 @@ describe('terminal themes', () => {
     expect(s.theme).toBe('My colours');
     expect(s.customTerminalThemes[0]).toMatchObject({ bg: '#101010', fg: '#f2f2f2', prompt: '#4ade80' });
     expect(s.background).toBe('');
+  });
+
+  it('halves the old default history (20 000 lines) but keeps a value the user chose', () => {
+    expect(parseSettings(JSON.stringify({ version: 5, scrollback: 20000 })).scrollback).toBe(10000);
+    expect(parseSettings(JSON.stringify({ version: 5, scrollback: 50000 })).scrollback).toBe(50000);
+    expect(parseSettings(null).scrollback).toBe(10000);
   });
 });

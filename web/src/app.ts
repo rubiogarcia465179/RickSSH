@@ -145,7 +145,6 @@ export class App {
     if (this.settings.activeSpace && !this.doc.spaces.some((s) => s.id === this.settings.activeSpace)) this.settings.activeSpace = null;
 
     this.renderAll();
-    setInterval(() => void this.pollStats(), 5000);
     document.addEventListener('visibilitychange', () => void this.pollStats());
     if (this.settings.restoreSessions && !isDev) {
       for (const id of this.settings.openProfiles) {
@@ -1022,6 +1021,7 @@ export class App {
   applySettings(): void {
     this.applyTheme();
     for (const v of this.views) v.applySettings(this.settings);
+    void this.pollStats(); // starts or stops the status-bar numbers
     this.saveSettingsSoon();
   }
 
@@ -1275,9 +1275,18 @@ export class App {
   private statsBusy = false;
 
   /** The active server's CPU, memory and disk, every 5 s while the window is visible. */
+  private statsTimer = 0;
+
+  /**
+   * Server numbers for the status bar, read every 5 s — only while they are shown: the window is
+   * visible, an open terminal is active and the setting is on. Otherwise no timer runs at all.
+   */
   async pollStats(): Promise<void> {
     const v = this.active;
-    if (!this.settings.serverStats || !v?.info || v.state !== 'open' || v.stats === null || this.statsBusy || document.visibilityState !== 'visible') return;
+    const wanted = this.settings.serverStats && !!v?.info && v.state === 'open' && v.stats !== null && document.visibilityState === 'visible';
+    clearTimeout(this.statsTimer);
+    this.statsTimer = wanted ? window.setTimeout(() => void this.pollStats(), 5000) : 0;
+    if (!wanted || !v?.info || this.statsBusy) return;
     this.statsBusy = true;
     try {
       const r = await rpc<ServerStats | null>('server.stats', { term: v.info.id });

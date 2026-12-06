@@ -29,7 +29,7 @@ This document walks through RickSSH from the outside in. Every section has a sch
 4. **Split view is computed, not hand-made.** Panes are grouped by the server's IP and placed by a small layout function. Moving or adding a pane only re-parents existing terminals, so nothing reconnects or loses scrollback.
 5. **Files go where you are.** The engine learns your shell's current folder (OSC 7), so dropping or pasting files uploads them right there, over an SFTP connection that was opened in the background before you needed it.
 6. **Security is the default.** Post-quantum hybrid key exchange first, pinned host keys, secrets encrypted by the OS keystore, legacy algorithms off.
-7. **It runs on Windows, Linux and macOS** because the engine and UI are portable; only a thin *host* (WPF+WebView2 on Windows, Photino on Linux/macOS) is per-platform.
+7. **It runs on Windows, Linux and macOS** because the engine and UI are portable; only a thin *host* (a Win32 window with WebView2 on Windows, Photino on Linux/macOS) is per-platform.
 
 ## 1. The building blocks
 
@@ -54,7 +54,7 @@ flowchart TB
             ST["ProfileStore · CredentialVault · KnownHostsStore"]
         end
     end
-    HOST["Native host<br/>WPF+WebView2 (Windows) · Photino (Linux/macOS)<br/>clipboard · dialogs · window"]
+    HOST["Native host<br/>Win32+WebView2 (Windows) · Photino (Linux/macOS)<br/>clipboard · dialogs · window"]
     LIB["SSH.NET<br/>SSH-2 protocol, SFTP, forwarding"]
     UI <--> BR
     BR <--> Core
@@ -77,7 +77,7 @@ flowchart TB
 flowchart LR
     web["web/<br/>TypeScript UI<br/>→ built into wwwroot"] -.bundled into.-> App & Desktop
     Core["RickSSH.Core<br/>net9.0, cross-platform"] --> Host["RickSSH.Host<br/>net9.0, cross-platform"]
-    Host --> App["RickSSH.App<br/>WPF + WebView2<br/>Windows x64 / ARM64"]
+    Host --> App["RickSSH.App<br/>Win32 window + WebView2<br/>Windows x64 / ARM64"]
     Host --> Desktop["RickSSH.Desktop<br/>Photino<br/>Linux, macOS"]
     Core --> Bench["tools/RickSSH.Bench"]
     Core --> T1["tests/RickSSH.Core.Tests"]
@@ -102,7 +102,7 @@ Data on disk (all in RickSSH's own folders; nothing else on the computer is touc
 sequenceDiagram
     autonumber
     participant OS
-    participant Host as Host (WPF / Photino)
+    participant Host as Host (Win32 / Photino)
     participant Store as Stores (background thread)
     participant WV as Web view
     participant UI
@@ -407,7 +407,7 @@ flowchart LR
 flowchart TB
     UI["Same UI (web/)"] --- BR["Same bridge (RickSSH.Host)"] --- CORE["Same engine (RickSSH.Core)"]
     BR --- IF{{"IHostPlatform<br/>PostString · PostJson · RunOnUi<br/>clipboard · dialogs · OpenExternal"}}
-    IF --> W["Windows: WpfPlatform<br/>WebView2 · WPF dispatcher<br/>Win32 clipboard & dialogs · DPAPI"]
+    IF --> W["Windows: Win32Platform<br/>WebView2 · own message loop<br/>Win32 clipboard & dialogs · DPAPI"]
     IF --> P["Linux/macOS: PhotinoPlatform<br/>WebKitGTK / WKWebView<br/>wl-clipboard·xclip / pbcopy·JXA<br/>Secret Service / Keychain"]
 ```
 

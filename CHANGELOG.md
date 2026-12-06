@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+- **Much lighter, nothing in the background:** the Windows window no longer uses WPF (a plain Win32 window hosts
+  Edge's WebView2 directly). RickSSH.exe: ~110 MB → ~15 MB; the whole app at start: 259 → 145 MB; 12 terminals
+  with full history: 671 → 424 MB. Ready in ~0.35 s (was ~0.50 s). The program folder is 238 → 146 MB.
+- Edge runs one process less (its network service runs inside the browser process) and does no background
+  networking (no component updates, no pings).
+- History (scrollback) is 10 000 lines by default (was 20 000): half the memory. The old default is lowered too;
+  a value you chose is kept.
+- The SFTP channel is no longer opened in the background on connect; it opens when the Files view needs it.
+  Server CPU/RAM/disk is read only while it is on screen (no timer otherwise).
 - **Lighter:** RickSSH.exe uses ~110 MB instead of ~320 MB (WPF no longer creates a Direct3D device of its own; Edge
   draws the whole UI). Terminals you can't see stop drawing, and after 30 s hidden they give back their GPU renderer
   (it comes back when shown). Idle CPU with 12 terminals ≈ 1 % of one core. `tests/e2e/load.sh` measures it.

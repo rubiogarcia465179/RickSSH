@@ -23,11 +23,14 @@ The goal: typing feels instant, output is never the bottleneck, and many termina
 | Measurement | Result |
 |---|---|
 | Keystroke → echo parsed on screen | **0.5 ms** p50 · 1.1 ms p95 |
-| Same, while 3 other panes each print 40 MB | **0.5 ms** p50 · 11 ms p95 |
+| Same, while 3 other panes each print 40 MB | **0.6 ms** p50 · 7 ms p95 |
 | Output fully parsed by xterm.js (one pane, 64 MiB) | 22–31 MiB/s (browser rendering limit) |
 | Duplicate a terminal until its prompt is on screen | 58–76 ms |
 | Reconnect after the server drops the connection | 1.2 s (automatic) |
-| Double-click → connected (local server) | ~310 ms |
+| Double-click → connected (local server) | ~220 ms |
+| App start → window ready (`tests/e2e/perf.sh`) | ~0.35 s |
+| Memory, whole app (`tests/e2e/load.sh`): empty · 12 terminals with full history | 145 MB · 424 MB |
+| Idle CPU with 12 terminals | under 1 % of one core |
 
 ## Where the speed comes from
 

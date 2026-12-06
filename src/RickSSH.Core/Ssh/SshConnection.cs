@@ -86,8 +86,6 @@ public sealed class SshConnection : IDisposable
         }
     }
 
-    public void PrewarmSftp() => GetSftpAsync().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-
     /// <summary>Runs a one-off command on its own exec channel (not in the user's shell).</summary>
     public async Task<(int ExitCode, string Output)> RunAsync(string command, CancellationToken ct = default)
     {

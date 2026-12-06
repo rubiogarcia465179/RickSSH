@@ -190,7 +190,6 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
         },
       }, Object.entries(p.advanced.environment).map(([k, v]) => `${k}=${v}`).join('\n'))),
       check(p.advanced.autoReconnect, (v) => (p.advanced.autoReconnect = v), 'Reconnect automatically when the connection drops'),
-      check(p.advanced.prewarmSftp, (v) => (p.advanced.prewarmSftp = v), 'Open the SFTP channel in the background (instant drag-and-drop)'),
       check(p.advanced.preferFastCiphers, (v) => (p.advanced.preferFastCiphers = v), 'Prefer fastest ciphers (AES-GCM, ChaCha20)'),
       check(p.advanced.allowLegacyAlgorithms, (v) => (p.advanced.allowLegacyAlgorithms = v), 'Allow legacy algorithms (SHA-1, CBC, ssh-rsa) for very old servers and network devices'),
       check(p.advanced.alwaysNewConnection, (v) => (p.advanced.alwaysNewConnection = v), 'Separate TCP connection per tab (default: tabs share one connection)')),

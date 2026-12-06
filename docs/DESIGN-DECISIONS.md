@@ -55,9 +55,15 @@ Each decision lists the options considered, what was chosen, and why. Format: li
 
 ## ADR-12: Two native hosts behind one interface
 
-- **Chosen:** `IHostPlatform` with `WpfPlatform` (Windows) and `PhotinoPlatform` (Linux/macOS).
+- **Chosen:** `IHostPlatform` with `Win32Platform` (Windows) and `PhotinoPlatform` (Linux/macOS).
 - **Why:** Windows gets the best web view (WebView2, file paths on drop, Win32 clipboard incl. files and images); Linux/macOS get a light native window (no bundled browser) with the same UI, bridge and engine. Clipboard on Linux/macOS uses the OS's own tools rather than native bindings, which keeps the app free of per-distro native code.
 
 ## ADR-13: Flow control + input priority instead of a fixed frame rate
 
 - **Why:** measured. A fixed output frame rate adds latency when idle; pure flow control left 135 ms typing lag under floods. The combination in [PERFORMANCE.md](PERFORMANCE.md) gives 0.5 ms idle and under load.
+
+## ADR-14: The Windows window has no UI framework
+
+- **Options:** WPF hosting the WebView2 control (the first version); WinForms; a plain Win32 window.
+- **Chosen:** a plain Win32 window (`src/RickSSH.App/Win32`): one window class, a message loop that runs queued UI work in 8 ms slices and yields to keyboard and mouse input, Win32 clipboard, the Explorer Open/Save dialogs through COM.
+- **Why:** measured. WPF drew nothing (Edge renders the whole page) yet kept ~100 MB in RickSSH.exe and added ~150 ms to start-up. Without it RickSSH.exe uses ~15 MB, the window is ready in ~0.35 s instead of ~0.50 s, and the program folder is 90 MB smaller. Typing during floods stays under 1 ms (p50).

@@ -28,6 +28,8 @@ run() { (cd /mnt/c && "$DOTNET" "$@" --nologo 2>&1) | tr -d '\r' | grep -E "erro
 
 if [ "$MODE" = "publish" ] || [ "$MODE" = "install" ]; then
   echo "== publish ($RID)"
+  # Start clean (files of an older build would otherwise be installed too); keep test data.
+  [ -d "$WORK/out-$RID" ] && find "$WORK/out-$RID" -mindepth 1 -maxdepth 1 ! -name data ! -name portable.flag -exec rm -rf {} +
   run publish "$W\\src\\RickSSH.App\\RickSSH.App.csproj" -c Release -r "$RID" -p:SkipWebBuild=true -o "$W\\..\\out-$RID"
   test -f "$WORK/out-$RID/RickSSH.exe" && echo "BUILT $(wslpath -w "$WORK/out-$RID/RickSSH.exe")"
 else

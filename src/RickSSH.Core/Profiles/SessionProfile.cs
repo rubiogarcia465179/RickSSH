@@ -58,7 +58,6 @@ public sealed class AdvancedSettings
     public ShellIntegrationMode ShellIntegration { get; set; } = ShellIntegrationMode.Auto;
     public string? StartupCommand { get; set; }
     public bool AutoReconnect { get; set; } = true;
-    public bool PrewarmSftp { get; set; } = true;
     public bool PreferFastCiphers { get; set; } = true;
     /// <summary>Re-enable SHA-1, CBC ciphers and ssh-rsa/DSA signatures for very old servers and network gear.</summary>
     public bool AllowLegacyAlgorithms { get; set; }

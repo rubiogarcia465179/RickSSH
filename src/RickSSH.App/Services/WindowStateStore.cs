@@ -1,50 +1,55 @@
-using System.IO;
 using System.Text.Json;
-using System.Windows;
+using RickSSH.App.Win32;
 
 namespace RickSSH.App.Services;
 
+/// <summary>The window's last size and position (in pixels), restored only if still on a screen.</summary>
 internal static class WindowStateStore
 {
-    private sealed record State(double Left, double Top, double Width, double Height, bool Maximized);
+    private sealed record State(int X, int Y, int W, int H, bool Max);
 
-    public static void Restore(Window w, string path)
+    /// <summary>Places and shows the window. False when there is nothing (valid) to restore.</summary>
+    public static bool Restore(IntPtr hwnd, string path)
     {
         try
         {
-            if (!File.Exists(path) || JsonSerializer.Deserialize<State>(File.ReadAllText(path)) is not { } s)
+            if (!File.Exists(path) || JsonSerializer.Deserialize<State>(File.ReadAllText(path)) is not { W: > 0, H: > 0 } s)
             {
-                return;
+                return false;
             }
 
-            // Only restore a position that is still on a screen (monitors change).
-            var visible = s.Left + 100 < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth
-                          && s.Top + 50 < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight
-                          && s.Left + s.Width > SystemParameters.VirtualScreenLeft + 100
-                          && s.Top > SystemParameters.VirtualScreenTop - 10;
-            if (visible)
+            var rect = new Native.RECT { Left = s.X, Top = s.Y, Right = s.X + s.W, Bottom = s.Y + s.H };
+            if (Native.MonitorFromRect(rect, Native.MONITOR_DEFAULTTONULL) == IntPtr.Zero)
             {
-                w.WindowStartupLocation = WindowStartupLocation.Manual;
-                (w.Left, w.Top, w.Width, w.Height) = (s.Left, s.Top, s.Width, s.Height);
+                return false; // that monitor is gone
             }
 
-            if (s.Maximized)
+            var p = new Native.WINDOWPLACEMENT
             {
-                w.WindowState = WindowState.Maximized;
-            }
+                length = System.Runtime.InteropServices.Marshal.SizeOf<Native.WINDOWPLACEMENT>(),
+                showCmd = s.Max ? Native.SW_SHOWMAXIMIZED : Native.SW_SHOWNORMAL,
+                normalPosition = rect,
+            };
+            return Native.SetWindowPlacement(hwnd, p);
         }
         catch (Exception ex) when (ex is IOException or JsonException)
         {
+            return false;
         }
     }
 
-    public static void Save(Window w, string path)
+    public static void Save(IntPtr hwnd, string path)
     {
-        var b = w.RestoreBounds;
-        var s = new State(b.Left, b.Top, b.Width, b.Height, w.WindowState == WindowState.Maximized);
+        var p = new Native.WINDOWPLACEMENT { length = System.Runtime.InteropServices.Marshal.SizeOf<Native.WINDOWPLACEMENT>() };
+        if (!Native.GetWindowPlacement(hwnd, ref p))
+        {
+            return;
+        }
+
+        var r = p.normalPosition; // flags 2 = WPF_RESTORETOMAXIMIZED (closed while minimized from maximized)
         try
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(s));
+            File.WriteAllText(path, JsonSerializer.Serialize(new State(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, p.showCmd == Native.SW_SHOWMAXIMIZED || (p.showCmd == Native.SW_SHOWMINIMIZED && (p.flags & 2) != 0))));
         }
         catch (IOException)
         {

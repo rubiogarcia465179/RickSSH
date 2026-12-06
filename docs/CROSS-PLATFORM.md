@@ -8,7 +8,7 @@ flowchart TB
         CORE["RickSSH.Core — SSH engine"]
     end
     subgraph Win["Windows x64 / ARM64"]
-        W1["RickSSH.App (WPF)"] --> W2["WebView2 (Edge)"]
+        W1["RickSSH.App (Win32 window)"] --> W2["WebView2 (Edge)"]
         W1 --> W3["DPAPI · Win32 clipboard & dialogs"]
     end
     subgraph Nix["Linux x64 / ARM64 · macOS x64 / ARM64"]
@@ -48,7 +48,7 @@ Build the UI first (`cd web && npm ci && npm run build`); both hosts copy `src/R
 | Paste files / screenshot (Ctrl+V) | yes | yes (wl-clipboard / xclip) | yes (JXA) |
 | Copy remote files to clipboard | yes | yes (`text/uri-list`) | yes |
 | Vault | DPAPI | AES-256-GCM, key in Secret Service (fallback: 0600 file) | AES-256-GCM, key in Keychain |
-| Window | WPF, dark title bar | GTK | Cocoa |
+| Window | Win32, dark title bar | GTK | Cocoa |
 
 ## Status
 

@@ -43,7 +43,7 @@ var known = new KnownHostsStore(Path.Combine(work, "k.json"));
 var profile = store.Upsert(new SessionProfile
 {
     Name = "bench", Host = host, Port = port, Username = user, Auth = AuthKind.PrivateKey, PrivateKeyPath = keyFile,
-    Advanced = { ShellIntegration = ShellIntegrationMode.Off, PrewarmSftp = false },
+    Advanced = { ShellIntegration = ShellIntegrationMode.Off },
 });
 
 var sink = new Sink();
