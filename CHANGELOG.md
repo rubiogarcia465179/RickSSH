@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- **Files on the left, like MobaXterm:** once you are connected, the left column shows the server's files in place
+  of the session list (tabs *Sessions · Files · Transfers* on top), so the terminal gets the whole right side.
+  *Settings › Behavior › File explorer* puts it back on the right. Narrow panels hide the date column.
+- **Side by side, like Windows Snap:** in tabs view, drag a tab, a pane's title bar or a saved session onto the
+  terminal. A translucent outline shows where it will land before you let go: an edge gives that half, a corner a
+  quarter (the space left over offers the other open terminals, like snap assist), the middle replaces. Terminals glide
+  to their new places (View Transitions, off with reduced motion). The gap between them resizes; a pane's tabs button
+  sends it back to its tab; clicking a tab outside the layout shows it alone, and a tab inside brings the layout back.
 - **No more junk characters after the PC was idle:** a reconnected shell starts from clean terminal modes, so mouse
   tracking or focus reports left on by the old session (vim, tmux, Claude Code...) no longer type `[I`, `[O` or
   `[<35;..M` when you come back to the window. Characters are redrawn after sleep (the GPU can return a stale glyph

@@ -34,6 +34,8 @@ const allOpen = (n) => `rickssh.views.length === ${n} && rickssh.views.every(v =
 
 await cdp('Runtime.enable'); await cdp('Page.enable');
 await until('!!window.rickssh', 15000, 'app booted');
+// Most checks below were written for the files panel on the right; the left placement (the default) is checked at the end.
+await js(`rickssh.settings.filesSide = 'right'; rickssh.applyFilesSide()`);
 // Test-only: answer host-key prompts automatically (a person must do this in real use).
 await js(`new MutationObserver(() => { const b = document.querySelector('.overlay .hostkey') && document.querySelector('.overlay .btn.primary'); if (b) b.click(); }).observe(document.body, { childList: true, subtree: true })`);
 
@@ -144,7 +146,7 @@ await check('VS Code also in the tab bar and on folders\' right-click', async ()
   await js(`(() => { const r = [...document.querySelectorAll('.file-row.dir')][0]; r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 900, clientY: 300 })); })()`); await sleep(100);
   const menu = await js(`[...document.querySelectorAll('.context-menu .menu-item')].map(b => b.textContent).filter(t => t.includes('Visual Studio Code')).length`); await key('Escape', 0, 'Escape', 27);
   if (!bar || menu !== 1) throw new Error(`bar=${bar} menu=${menu}`); return 'both present'; });
-await check('Sessions view: list, search, jump to an open session', async () => { await js(`document.querySelectorAll('.panel-mode')[1].click()`); await sleep(100);
+await check('Sessions view: list, search, jump to an open session', async () => { await js(`document.querySelectorAll('.sftp .panel-mode')[1].click()`); await sleep(100);
   const n = await js(`document.querySelectorAll('.panel-session').length`); await js(`(() => { const i = document.querySelector('.panel-search input'); i.value = 'db'; i.dispatchEvent(new Event('input')); })()`);
   const found = await js(`[...document.querySelectorAll('.panel-session .ps-name')].map(e => e.textContent).join(',')`);
   await js(`document.querySelector('.panel-session').click()`); await until(`rickssh.sftp.mode === 'files' && rickssh.active.profile.name === 'db-01'`, 5000);
@@ -189,6 +191,43 @@ await check('colourless prompt (macOS-style) gets the terminal theme\'s prompt c
   await until(`(() => { const v = rickssh.views.find(v => v.profile.id === 'mac'); return v?.state === 'open' && !!v.cwd; })()`, 10000, 'mac session with folder tracking');
   const r = await js(`(() => { const v = rickssh.views.find(v => v.profile.id === 'mac'); const b = v.term.buffer.active; for (let y = b.baseY + b.cursorY; y >= 0; y--) { const line = b.getLine(y); const t = line.translateToString(true); const at = t.indexOf('@'); if (at > 0) { const c = line.getCell(at - 1); return JSON.stringify({ palette: c.isFgPalette() ? c.getFgColor() : -1, bold: c.isBold() !== 0, green: v.term.options.theme.green }); } } return 'no prompt'; })()`);
   const o = JSON.parse(r); if (![2, 10].includes(o.palette)) throw new Error(r); return `user@host drawn with ANSI ${o.palette === 2 ? 'green' : 'bright green'} = theme prompt colour ${o.green}`; });
+// ---------- files on the left, and side by side (Windows Snap style)
+const tabOf = (i) => `document.querySelectorAll('.tab')[${i}]`;
+const tilePanes = () => js(`[...document.querySelectorAll('.tiles .pane')].map(p => { const r = p.getBoundingClientRect(); return p.querySelector('.pane-title').textContent + '@' + Math.round(r.left) + ',' + Math.round(r.top); }).join(' | ')`);
+await check('files on the left: the explorer takes the session list\'s place, the terminal keeps the right side', async () => {
+  await js(`rickssh.setSpace(null); rickssh.setViewMode('tabs'); rickssh.setActive(rickssh.views.find(v => v.state === 'open'), true)`);
+  const before = await js(`document.querySelector('.workspace').clientWidth`);
+  await js(`rickssh.settings.filesSide = 'left'; rickssh.applyFilesSide(); rickssh.sftp.show(true, 'files')`); await until(`document.querySelectorAll('.leftcol .sftp:not([hidden]) .file-row').length > 0`, 5000, 'files on the left');
+  const r = await js(`({ sidebarHidden: document.querySelector('.sidebar').hidden, rail: getComputedStyle(document.querySelector('.side-rail')).display, tabs: [...document.querySelectorAll('.left-modes .panel-mode')].map(b => b.textContent).join('|'), width: document.querySelector('.workspace').clientWidth })`);
+  if (!r.sidebarHidden || r.rail !== 'none' || r.tabs !== 'Sessions|Files|Transfers' || r.width < before) throw new Error(JSON.stringify(r)); await shot('files-left'); return `terminal ${before} → ${r.width} px wide; tabs ${r.tabs}`; });
+await check('left column: Sessions tab shows the session list, Files brings the explorer back', async () => {
+  await js(`[...document.querySelectorAll('.left-modes .panel-mode')].find(b => b.textContent === 'Sessions').click()`); const a = await js(`({ tree: !document.querySelector('.sidebar').hidden, files: !document.querySelector('.leftcol .sftp').hidden })`);
+  await js(`[...document.querySelectorAll('.left-modes .panel-mode')].find(b => b.textContent === 'Files').click()`); const b = await js(`({ tree: !document.querySelector('.sidebar').hidden, files: !document.querySelector('.leftcol .sftp').hidden })`);
+  if (!a.tree || a.files || b.tree || !b.files) throw new Error(JSON.stringify({ a, b })); return 'Sessions ⇄ Files'; });
+await check('snap: dragging a tab to the right edge shows a preview, then puts both side by side', async () => {
+  await js(`rickssh.setActive(rickssh.views[0], true)`); await sleep(100);
+  const preview = await js(`(() => { const src = ${tabOf(1)}, dst = rickssh.active.frame; const dt = new DataTransfer(); src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); const r = dst.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.right - 10, clientY: r.top + r.height / 2 };
+    dst.dispatchEvent(new DragEvent('dragover', o)); const p = document.querySelector('.snap-preview'); window.__dt = [dt, o, src]; return { shown: !p.hidden, zone: p.dataset.zone }; })()`);
+  await sleep(200); await shot('snap-preview');
+  await js(`(() => { const [dt, o, src] = window.__dt; rickssh.active.frame.dispatchEvent(new DragEvent('drop', o)); src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); })()`); await sleep(400);
+  const panes = await tilePanes(); if (!preview.shown || preview.zone !== 'right' || panes.split(' | ').length !== 2) throw new Error(JSON.stringify(preview) + ' ' + panes);
+  const [l, r] = panes.split(' | ').map(p => +p.split('@')[1].split(',')[0]); if (!(l < r)) throw new Error('not side by side: ' + panes); await shot('snap-side-by-side'); return panes; });
+await check('snap: a corner gives a quarter, the free space offers the other terminals', async () => {
+  await drag(tabOf(2), `document.querySelectorAll('.tiles .pane')[0]`, 0.04, 0.04); await sleep(400);
+  const slot = await js(`document.querySelectorAll('.tile-empty .snap-assist-item').length`); if (!slot) throw new Error('no snap assist: ' + await tilePanes()); await shot('snap-assist');
+  await js(`document.querySelector('.tile-empty .snap-assist-item').click()`); await sleep(400); const panes = await tilePanes(); if (panes.split(' | ').length !== 4) throw new Error(panes); return `${slot} offered; now ${panes}`; });
+await check('snap: switching to another tab and back keeps the side-by-side layout', async () => {
+  const outside = await js(`rickssh.views.findIndex(v => !rickssh.isTiled(v))`); await js(`rickssh.setActive(rickssh.views[${outside}], true)`); await sleep(100); const single = await js(`document.querySelector('.workspace').dataset.mode`);
+  await js(`rickssh.setActive(rickssh.views.find(v => rickssh.isTiled(v)), true)`); await sleep(300); const back = await js(`document.querySelector('.workspace').dataset.mode`); if (single !== 'single' || back !== 'tiles') throw new Error(single + ' → ' + back); return `${single} → ${back}`; });
+await check('snap: the gap between terminals resizes them; "back to a tab" takes one out', async () => {
+  const w0 = await js(`document.querySelectorAll('.tiles .tile-part')[0].getBoundingClientRect().width`);
+  await js(`(() => { const g = document.querySelector('.tiles > .tile-split > .tile-gap'); const r = g.getBoundingClientRect(); g.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: r.left, clientY: r.top + 5 })); document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left - 120, clientY: r.top + 5 })); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); })()`);
+  const w1 = await js(`document.querySelectorAll('.tiles .tile-part')[0].getBoundingClientRect().width`); if (!(w1 < w0 - 60)) throw new Error(`${w0} → ${w1}`);
+  await js(`document.querySelector('.tiles .pane.active .pane-untile').click()`); await sleep(400); const n = (await tilePanes()).split(' | ').length; if (n !== 3) throw new Error('panes ' + n); return `left part ${Math.round(w0)} → ${Math.round(w1)} px; 4 → ${n} panes`; });
+await check('snap: a saved session dropped on the bottom edge opens below', async () => {
+  const before = await js(`rickssh.views.length`);
+  await js(`(() => { const dst = document.querySelector('.tiles .pane.active'); const dt = new DataTransfer(); dt.setData('application/x-rickssh', JSON.stringify([{ type: 'session', id: 'web2' }])); const r = dst.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.bottom - 8 }; dst.dispatchEvent(new DragEvent('dragover', o)); dst.dispatchEvent(new DragEvent('drop', o)); })()`);
+  await until(`rickssh.views.length === ${before + 1} && rickssh.active.profile.id === 'web2' && rickssh.isTiled(rickssh.active)`, 4000, 'web-02 tiled'); await sleep(300); await shot('snap-session'); return tilePanes(); });
 await check('no JavaScript errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); return 'clean'; });
 log(`\n${results.length - fails}/${results.length} passed`);
 fs.writeFileSync(`${shotDir}/results.json`, JSON.stringify(results, null, 1));

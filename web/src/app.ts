@@ -14,6 +14,7 @@ import { SftpPanel } from './ui/sftp';
 import { Sidebar } from './ui/sidebar';
 import { openTunnelsDialog } from './ui/tunnels';
 import { openQuickOpen } from './ui/quickOpen';
+import { isEmptySlot, leaf, prune, removeLeaf, replaceLeaf, signature as tileSignature, snap, tileViews, zoneAt, zoneRect, type Tile, type Zone } from './tiles';
 
 const GROUP_MIME = 'application/x-rickssh-group';
 const SESSION_MIME = 'application/x-rickssh';
@@ -58,6 +59,19 @@ export class App {
   /** The panel was opened automatically (not by the user), so it may also close automatically. */
   private filesAuto = false;
   private readonly workspace = h('div', { class: 'workspace' });
+  private readonly center = h('div', { class: 'center' });
+  /** Side-by-side layouts (Windows Snap style), one per session tab. */
+  private readonly tiles = new Map<string, Tile>();
+  /** Translucent outline of where a dragged terminal will land, shown before you let go. */
+  private readonly snapPreview = h('div', { class: 'snap-preview', hidden: true });
+  /** An empty snap slot the next opened session fills. */
+  private fillSlot: string | null = null;
+  /** A saved session dropped on a snap zone: where its new terminal goes. */
+  private pendingSnap: { base: Tile | null; key: string; zone: Zone } | null = null;
+  /** Rebuild the workspace with a short animation (panes glide to their new places). */
+  private animateNext = false;
+  private readonly leftCol = h('div', { class: 'leftcol' });
+  private readonly filesResizer: HTMLElement;
   private readonly stage = h('div', { class: 'stage' });
   private readonly parking = h('div', { class: 'parking', 'aria-hidden': 'true' });
   private readonly status = h('div', { class: 'statusbar' });
@@ -92,20 +106,21 @@ export class App {
         h('button', { class: 'btn primary', onClick: () => void this.newSession() }, 'New session'),
         h('p', { class: 'hint' }, 'Tip: right-click a folder and choose "Open all in split view".')));
 
-    this.workspace.append(this.parking, this.stage);
+    this.workspace.append(this.parking, this.stage, this.snapPreview);
+    this.filesResizer = h('div', { class: 'resizer files-resizer', title: 'Drag to resize the files panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragFiles(e), onDblclick: () => this.setFilesWidth(380) });
+    this.center.append(this.workspace, this.filesResizer, this.sftp.el, this.sftp.rail);
+    this.leftCol.append(this.sftp.leftBar, this.sidebar.el);
     const main = h('div', { class: 'main' },
       h('div', { class: 'tabbar' }, this.tabsEl, this.tabTools, this.ipsEl),
-      h('div', { class: 'center' }, this.workspace,
-        h('div', { class: 'resizer files-resizer', title: 'Drag to resize the files panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragFiles(e), onDblclick: () => this.setFilesWidth(380) }),
-        this.sftp.el,
-        this.sftp.rail),
+      this.center,
       this.multi.el,
       this.status);
-    root.append(h('div', { class: 'shell' }, this.sidebar.el, h('div', { class: 'resizer', title: 'Drag to resize the sessions panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragSidebar(e), onDblclick: () => { this.settings.sidebarWidth = 260; document.querySelector<HTMLElement>('#app')!.style.setProperty('--sidebar-w', '260px'); this.saveSettingsSoon(); } }), main));
+    root.append(h('div', { class: 'shell' }, this.leftCol, h('div', { class: 'resizer', title: 'Drag to resize the sessions panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragSidebar(e), onDblclick: () => { this.settings.sidebarWidth = 260; document.querySelector<HTMLElement>('#app')!.style.setProperty('--sidebar-w', '260px'); this.saveSettingsSoon(); } }), main));
     root.style.setProperty('--sidebar-w', this.settings.sidebarWidth + 'px');
     root.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
 
     this.applyTheme();
+    this.applyFilesSide();
     setOsName(init.os ?? 'windows');
     this.wireBridge();
     this.wireKeys();
@@ -239,6 +254,16 @@ export class App {
       this.placeNext = null;
       if (after || before) this.moveView(view, (after ?? before)!, after ? 'after' : 'before', true);
     }
+    if (this.fillSlot) {
+      const t = this.tiles.get(this.tileKey);
+      if (t) this.tiles.set(this.tileKey, replaceLeaf(t, this.fillSlot, leaf(view.key)));
+      this.fillSlot = null;
+      this.animateNext = true;
+    } else if (this.pendingSnap) {
+      const { base, key, zone } = this.pendingSnap;
+      this.pendingSnap = null;
+      this.applySnap(base, key, view, zone);
+    }
     this.active = view;
     this.renderAll();
     this.persistOpen();
@@ -313,7 +338,10 @@ export class App {
       view.sendSize();
       this.renderAll(); // the IP is known now, so split view can put it in the right group
       this.sidebar.render();
-      if (this.settings.autoOpenFiles && !this.filesDismissed && !this.sftp.visible && this.roomForFiles()) {
+      if (this.settings.filesSide === 'left') {
+        // Like MobaXterm: connecting shows that server's files where the session list was.
+        if (this.settings.autoOpenFiles && view === this.active) this.sftp.show(true, 'files');
+      } else if (this.settings.autoOpenFiles && !this.filesDismissed && !this.sftp.visible && this.roomForFiles()) {
         this.sftp.show(true, 'files');
         this.filesAuto = true;
       } else if (this.sftp.visible && this.sftp.mode === 'sessions' && view === this.active) {
@@ -345,6 +373,7 @@ export class App {
     const i = this.views.indexOf(view);
     this.views.splice(i, 1);
     if (this.maximized === view) this.maximized = null;
+    this.untile(view, false);
     if (this.active === view) {
       const visible = this.spaceViews();
       this.active = visible[Math.min(i, visible.length - 1)] ?? null;
@@ -450,6 +479,7 @@ export class App {
     },
     addPane: (view) => openQuickOpen(this, undefined, { after: view }),
     vscode: (view) => void this.openVsCode(view),
+    untile: (view) => this.untile(view),
   };
 
   /** VS Code Remote-SSH on the terminal's server, in <paramref name="folder"/> (default: the folder you are in). */
@@ -466,6 +496,8 @@ export class App {
   /** Terminals currently visible on screen (all panes in split view, otherwise the one shown). */
   panesOnScreen(): TermView[] {
     if (this.viewMode === 'split' && !this.maximized) return this.visibleViews();
+    const tiled = this.showingTiles();
+    if (tiled) return tileViews(tiled).map((k) => this.views.find((v) => v.key === k)!).filter(Boolean);
     return this.active ? [this.active] : [];
   }
 
@@ -530,6 +562,15 @@ export class App {
 
     this.workspace.addEventListener('dragover', (e) => {
       if (!accepts(e)) return;
+      const snapAt = this.snapTarget(e);
+      if (snapAt) {
+        e.preventDefault();
+        e.dataTransfer!.dropEffect = e.dataTransfer!.types.includes(SESSION_MIME) ? 'copy' : 'move';
+        clearMarks();
+        this.showSnapPreview(snapAt);
+        return;
+      }
+      this.hideSnapPreview();
       e.preventDefault();
       e.dataTransfer!.dropEffect = e.dataTransfer!.types.includes(SESSION_MIME) ? 'copy' : 'move';
       clearMarks();
@@ -541,10 +582,21 @@ export class App {
       else this.stage.firstElementChild?.classList.add('drop-into');
     });
     this.workspace.addEventListener('dragleave', (e) => {
-      if (!this.workspace.contains(e.relatedTarget as Node)) clearMarks();
+      if (!this.workspace.contains(e.relatedTarget as Node)) {
+        clearMarks();
+        this.hideSnapPreview();
+      }
     });
     this.workspace.addEventListener('drop', (e) => {
       if (!accepts(e)) return;
+      const snapAt = this.snapTarget(e);
+      this.hideSnapPreview();
+      if (snapAt) {
+        e.preventDefault();
+        clearMarks();
+        this.dropSnap(e.dataTransfer!, snapAt);
+        return;
+      }
       e.preventDefault();
       clearMarks();
       const dt = e.dataTransfer!;
@@ -572,6 +624,177 @@ export class App {
         })();
       }
     });
+  }
+
+  // ---------------------------------------------------------------- side by side (Windows Snap style)
+
+  private get tileKey(): string {
+    return this.settings.activeSpace ?? '*';
+  }
+
+  /** The current tab's side-by-side layout, without terminals that are gone. */
+  private layoutTiles(): Tile | null {
+    const keys = new Set(this.spaceViews().map((v) => v.key));
+    const t = prune(this.tiles.get(this.tileKey) ?? null, (k) => keys.has(k));
+    if (t) this.tiles.set(this.tileKey, t);
+    else this.tiles.delete(this.tileKey);
+    return t;
+  }
+
+  /** The layout on screen: tabs view, and the selected terminal is part of it. */
+  private showingTiles(): Tile | null {
+    if (this.viewMode !== 'tabs' || this.maximized || !this.active) return null;
+    const t = this.layoutTiles();
+    return t && tileViews(t).includes(this.active.key) ? t : null;
+  }
+
+  isTiled(view: TermView): boolean {
+    return tileViews(this.tiles.get(this.tileKey) ?? null).includes(view.key);
+  }
+
+  /** Takes a terminal out of side by side; it stays open as a tab. */
+  untile(view: TermView, render = true): void {
+    for (const [k, t] of this.tiles) {
+      const rest = removeLeaf(t, view.key);
+      if (rest && rest !== t && tileViews(rest).length > 1) this.tiles.set(k, rest);
+      else if (rest !== t) this.tiles.delete(k);
+    }
+    if (render) {
+      // The rest of the layout stays on screen; the terminal taken out waits in its tab.
+      const rest = tileViews(this.tiles.get(this.tileKey) ?? null);
+      if (this.active === view && rest.length) this.active = this.views.find((v) => v.key === rest[0]) ?? this.active;
+      this.animateNext = true;
+      this.renderAll();
+      this.active?.focus();
+    }
+  }
+
+  /** In tabs view, a drag over a terminal (or an empty slot) snaps: which one, which zone. */
+  private snapTarget(e: DragEvent): { key: string; zone: Zone; el: HTMLElement } | null {
+    if (this.viewMode !== 'tabs' || !e.dataTransfer) return null;
+    const types = e.dataTransfer.types;
+    const fromPane = types.includes(PANE_MIME);
+    if (!fromPane && !types.includes(SESSION_MIME)) return null;
+    const el = (e.target as HTMLElement).closest('.pane, .tile-empty') as HTMLElement | null;
+    if (!el || !this.stage.contains(el)) return null;
+    const key = el.dataset.key ?? el.dataset.slot!;
+    if (el.classList.contains('tile-empty')) return { key, zone: 'center', el };
+    const r = el.getBoundingClientRect();
+    const zone = zoneAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    if (fromPane && TermView.dragging === key) return null; // onto itself
+    return { key, zone, el };
+  }
+
+  private showSnapPreview(at: { zone: Zone; el: HTMLElement }): void {
+    const ws = this.workspace.getBoundingClientRect();
+    const r = at.el.getBoundingClientRect();
+    const z = zoneRect(at.zone);
+    const p = this.snapPreview;
+    const box = { left: r.left - ws.left + r.width * z.x, top: r.top - ws.top + r.height * z.y, width: r.width * z.w, height: r.height * z.h };
+    if (p.hidden) {
+      // Grow out of the pointer's zone, like Windows' snap outline.
+      Object.assign(p.style, { left: `${box.left + box.width / 2}px`, top: `${box.top + box.height / 2}px`, width: '0px', height: '0px', opacity: '0' });
+      p.hidden = false;
+      void p.offsetWidth;
+    }
+    p.dataset.zone = at.zone;
+    Object.assign(p.style, { left: `${box.left + 6}px`, top: `${box.top + 6}px`, width: `${Math.max(0, box.width - 12)}px`, height: `${Math.max(0, box.height - 12)}px`, opacity: '1' });
+  }
+
+  private hideSnapPreview(): void {
+    this.snapPreview.hidden = true;
+  }
+
+  /** Lets go of a dragged tab, pane or saved session over a snap zone. */
+  private dropSnap(dt: DataTransfer, at: { key: string; zone: Zone }): void {
+    const base = this.showingTiles();
+    const dragged = dt.types.includes(PANE_MIME) ? this.views.find((v) => v.key === dt.getData(PANE_MIME)) ?? null : null;
+    if (dragged) {
+      this.applySnap(base, at.key, dragged, at.zone);
+      this.renderAll();
+      dragged.focus();
+      return;
+    }
+    // Saved sessions from the list: the first one lands in the zone, any others open as tabs.
+    const items = JSON.parse(dt.getData(SESSION_MIME) || '[]') as { type: string; id: string }[];
+    const ids = items.filter((i) => i.type === 'session').map((i) => i.id);
+    if (ids.length === 0) return;
+    this.pendingSnap = { base, key: at.key, zone: at.zone };
+    void this.open(ids[0], false, false);
+    for (const id of ids.slice(1)) void this.open(id, false, false);
+  }
+
+  /** Puts <paramref name="dragged"/> in the zone of the target; the caller renders. */
+  private applySnap(base: Tile | null, target: string, dragged: TermView, zone: Zone): void {
+    const next = prune(snap(base, target, dragged.key, zone), () => true);
+    if (next) this.tiles.set(this.tileKey, next);
+    else if (base) this.tiles.delete(this.tileKey); // a layout that is down to one terminal ends
+    this.maximized = null;
+    this.active = dragged;
+    this.animateNext = true;
+  }
+
+  /** An empty slot left by a corner snap: offers the other open terminals, like Windows' snap assist. */
+  private snapAssist(slot: string): HTMLElement {
+    const placed = new Set(tileViews(this.tiles.get(this.tileKey) ?? null));
+    const others = this.spaceViews().filter((v) => !placed.has(v.key));
+    const fill = (v: TermView) => {
+      const t = this.tiles.get(this.tileKey);
+      if (t) this.tiles.set(this.tileKey, replaceLeaf(t, slot, leaf(v.key)));
+      this.active = v;
+      this.animateNext = true;
+      this.renderAll();
+      v.focus();
+    };
+    const closeSlot = () => {
+      const t = this.tiles.get(this.tileKey);
+      const rest = t ? removeLeaf(t, slot) : null;
+      if (rest && tileViews(rest).length > 1) this.tiles.set(this.tileKey, rest);
+      else this.tiles.delete(this.tileKey);
+      this.animateNext = true;
+      this.renderAll();
+      this.active?.focus();
+    };
+    return h('div', { class: 'tile-empty', 'data-slot': slot },
+      h('div', { class: 'snap-assist' },
+        h('div', { class: 'snap-assist-title' }, 'Put a terminal here', iconButton('close', 'Close this space (the others take it)', closeSlot, 'mini')),
+        others.length
+          ? h('div', { class: 'snap-assist-list' }, ...others.map((v) => h('button', { class: 'snap-assist-item', title: `${v.profile.username ? v.profile.username + '@' : ''}${v.profile.host}`, onClick: () => fill(v) },
+              h('span', { class: 'dot', style: { background: groupColor(v.group) } }), h('span', { class: 'tab-title' }, this.numberedTitle(v)), h('span', { class: 'muted' }, v.group))))
+          : h('p', { class: 'hint' }, 'Drag a tab or a saved session here.'),
+        h('button', { class: 'btn plain small', onClick: () => {
+          this.fillSlot = slot;
+          openQuickOpen(this, undefined, undefined, () => (this.fillSlot = null));
+        } }, icon('plus', 14), 'Open a saved session…')));
+  }
+
+  /** Builds the DOM for a layout; the gaps between parts can be dragged to resize. */
+  private buildTile(t: Tile): HTMLElement {
+    if (t.t === 'leaf') return isEmptySlot(t.key) ? this.snapAssist(t.key) : this.views.find((v) => v.key === t.key)!.frame;
+    const node = t;
+    const a = h('div', { class: 'tile-part', style: { flex: `${node.ratio} 1 0` } }, this.buildTile(node.a));
+    const b = h('div', { class: 'tile-part', style: { flex: `${1 - node.ratio} 1 0` } }, this.buildTile(node.b));
+    const setRatio = (r: number) => {
+      node.ratio = Math.min(0.85, Math.max(0.15, r));
+      a.style.flex = `${node.ratio} 1 0`;
+      b.style.flex = `${1 - node.ratio} 1 0`;
+    };
+    const el = h('div', { class: 'tile-split tile-' + node.dir });
+    const gap = h('div', { class: 'tile-gap', title: 'Drag to resize · double-click to even out', onDblclick: () => setRatio(0.5), onMousedown: (e: MouseEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      document.body.classList.add('resizing');
+      const move = (m: MouseEvent) => setRatio(node.dir === 'row' ? (m.clientX - r.left) / r.width : (m.clientY - r.top) / r.height);
+      const up = () => {
+        document.body.classList.remove('resizing');
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    } });
+    el.append(a, gap, b);
+    return el;
   }
 
   /** Like open(), but returns as soon as the pane exists (connecting continues in the background). */
@@ -638,6 +861,7 @@ export class App {
       { label: 'Open folder in VS Code', hint: sc.openVsCode, disabled: !view.info, action: () => void this.openVsCode(view) },
       { label: 'Rename tab...', hint: sc.renameTab, action: () => void this.renameTab(view) },
       { label: view === this.maximized ? 'Restore pane' : 'Maximize pane', hint: sc.maximizePane, action: () => this.toggleMaximize(view) },
+      ...(this.isTiled(view) ? [{ label: 'Take out of side by side', action: () => this.untile(view) }] : []),
       { separator: true, label: '' },
       { label: 'Reconnect', disabled: view.state === 'connecting', action: () => void this.reconnect(view) },
       { label: 'Close', hint: sc.closeTab, danger: true, action: () => this.close(view) },
@@ -701,6 +925,22 @@ export class App {
     toast(this.settings.splitLayout === 'free' ? 'Free layout: drag panes anywhere.' : 'Grouped by server IP.');
   }
 
+  /**
+   * Files on the left: the explorer takes the session list's place while you are connected (like
+   * MobaXterm), so the terminal keeps the whole right side. Or on the right, next to the terminal.
+   */
+  applyFilesSide(): void {
+    const left = this.settings.filesSide === 'left';
+    document.querySelector<HTMLElement>('#app')?.setAttribute('data-files-side', this.settings.filesSide);
+    if (left && this.sftp.el.parentElement !== this.leftCol) {
+      this.leftCol.append(this.sftp.el);
+      if (this.sftp.mode === 'sessions') this.sftp.mode = 'files';
+    } else if (!left && this.sftp.el.parentElement !== this.center) {
+      this.center.insertBefore(this.sftp.el, this.sftp.rail);
+    }
+    this.sftp.show(this.sftp.visible);
+  }
+
   toggleFiles(): void {
     this.filesDismissed = this.sftp.visible;
     this.filesAuto = false;
@@ -709,6 +949,7 @@ export class App {
 
   /** Terminals keep at least ~80 columns: the file panel only opens by itself when it fits. */
   private roomForFiles(): boolean {
+    if (this.settings.filesSide === 'left') return true; // it takes the session list's place, not the terminal's
     // With several sessions on screen the panel stays too (it shows the selected one's files);
     // it only steps aside when the window is too narrow for the terminals.
     const panel = this.settings.sftpWidth;
@@ -759,6 +1000,7 @@ export class App {
 
   applySettings(): void {
     this.applyTheme();
+    this.applyFilesSide();
     for (const v of this.views) v.applySettings(this.settings);
     this.saveSettingsSoon();
   }
@@ -787,6 +1029,7 @@ export class App {
     this.renderWorkspace();
     this.renderStatus();
     this.sftp.bind(this.active);
+    this.sftp.renderChrome();
     this.multi.render();
   }
 
@@ -803,7 +1046,7 @@ export class App {
   renderWorkspace(): void {
     // Split view grew: give the space back to the terminals if the panel opened by itself,
     // and bring it back when there is room again (unless the user closed it).
-    if (this.workspace.clientWidth > 0) {
+    if (this.workspace.clientWidth > 0 && this.settings.filesSide === 'right') {
       if (this.filesAuto && this.sftp.visible && !this.roomForFiles()) {
         this.sftp.show(false);
       } else if (this.filesAuto && !this.sftp.visible && !this.filesDismissed && this.settings.autoOpenFiles && this.active?.state === 'open' && this.roomForFiles()) {
@@ -826,6 +1069,10 @@ export class App {
         if (sub) sub.textContent = spaceName ? `No open connections in "${spaceName}". Double-click a session to connect.` : 'Double-click a saved session to connect, or create one.';
         return this.empty;
       };
+    } else if (this.showingTiles()) {
+      const tiled = this.showingTiles()!;
+      signature = 'tiles:' + tileSignature(tiled);
+      build = () => h('div', { class: 'tiles' }, this.buildTile(tiled));
     } else if (this.viewMode === 'tabs' || this.maximized) {
       const v = this.maximized ?? this.active ?? shown[0];
       signature = 'single:' + v.key;
@@ -844,22 +1091,44 @@ export class App {
               ...g.rows.map((r) => h('div', { class: 'pane-row' }, ...r.map((key) => byKey.get(key)!.frame)))))))));
     }
 
-    this.workspace.dataset.mode = shown.length === 0 ? 'empty' : this.viewMode === 'split' && !this.maximized ? 'split' : 'single';
+    const mode = shown.length === 0 ? 'empty' : this.viewMode === 'split' && !this.maximized ? 'split' : signature.startsWith('tiles:') ? 'tiles' : 'single';
     if (signature !== this.layoutSignature) {
       this.layoutSignature = signature;
-      const hadFocus = this.views.find((v) => v.frame.contains(document.activeElement));
-      const next = build();
-      // Park every frame that is not part of the new arrangement.
-      for (const v of this.views) if (!next.contains(v.frame)) this.parking.append(v.frame);
-      this.stage.replaceChildren(next);
-      hadFocus?.focus();
-    }
+      const swap = () => {
+        this.workspace.dataset.mode = mode;
+        const hadFocus = this.views.find((v) => v.frame.contains(document.activeElement));
+        const next = build();
+        // Park every frame that is not part of the new arrangement.
+        for (const v of this.views) if (!next.contains(v.frame)) this.parking.append(v.frame);
+        this.stage.replaceChildren(next);
+        hadFocus?.focus();
+      };
+      if (this.animateNext) this.animated(swap);
+      else swap();
+    } else this.workspace.dataset.mode = mode;
+    this.animateNext = false;
 
     for (const v of this.views) {
       v.ensureOpened(this.settings.renderer === 'webgl');
       v.scheduleFit();
     }
     this.markActivePane();
+  }
+
+  /**
+   * Runs a workspace change as a View Transition: each terminal glides from where it was to where
+   * it goes (180 ms). Skipped when the system asks for reduced motion.
+   */
+  private animated(change: () => void): void {
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+    if (!doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+    const name = (v: TermView, on: boolean) => (v.frame.style.viewTransitionName = on ? 'rk-' + v.key.replace(/[^\w-]/g, '') : '');
+    for (const v of this.views) name(v, this.stage.contains(v.frame));
+    const t = doc.startViewTransition(() => {
+      change();
+      for (const v of this.views) name(v, this.stage.contains(v.frame));
+    });
+    void t.finished.finally(() => this.views.forEach((v) => name(v, false)));
   }
 
   private markActivePane(): void {
@@ -883,12 +1152,17 @@ export class App {
           } })
         : null;
       const tab = h('div', {
-        class: `tab ${v === this.active ? 'active' : ''} state-${v.state}`,
+        class: `tab ${v === this.active ? 'active' : ''} state-${v.state}${this.isTiled(v) ? ' tiled' : ''}`,
         role: 'tab',
         draggable: 'true',
         onDragstart: (e: DragEvent) => {
           e.dataTransfer!.setData(PANE_MIME, v.key);
           e.dataTransfer!.effectAllowed = 'move';
+          TermView.dragging = v.key;
+        },
+        onDragend: () => {
+          TermView.dragging = null;
+          this.hideSnapPreview();
         },
         onDragover: (e: DragEvent) => {
           if (!e.dataTransfer?.types.includes(PANE_MIME)) return;

@@ -39,6 +39,8 @@ export interface Settings {
   activeSpace: string | null;
   /** Open the file browser automatically when a connection is active. */
   autoOpenFiles: boolean;
+  /** Where the file explorer goes: on the left in place of the session list (like MobaXterm), or on the right. */
+  filesSide: 'left' | 'right';
   restoreSessions: boolean;
   /** 2: files panel on Ctrl+B, and sessions not reopened at startup unless turned on again. */
   version: number;
@@ -72,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   codePath: '',
   activeSpace: null,
   autoOpenFiles: true,
+  filesSide: 'left',
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
   version: 4,
   openProfiles: [],

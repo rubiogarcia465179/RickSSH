@@ -6,7 +6,7 @@ import type { Profile } from '../types';
  * Quick open (Ctrl+Shift+P, or "+" on a pane / the tab bar): type a few letters of a session
  * name, host or folder, Enter to open. Sessions of the current tab are listed first.
  */
-export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, near?: { after: import('../terminals').TermView }): void {
+export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, near?: { after: import('../terminals').TermView }, onCancel?: () => void): void {
   document.querySelector('.quick-open')?.remove();
   const input = h('input', { class: 'input', placeholder: 'Open a session: type a name, host or folder…', spellcheck: 'false' });
   const list = h('div', { class: 'qo-list', role: 'listbox' });
@@ -52,12 +52,15 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
         void app.newSession();
       } }, icon('plus', 14), h('span', { class: 'qo-name' }, 'New session…')));
   };
+  let picked = false;
   const close = () => {
     overlay.remove();
+    if (!picked) onCancel?.();
     app.active?.focus();
   };
   const pick = (i: number, fresh = false) => {
     const s = items[i];
+    picked = !!s;
     close();
     if (!s) return;
     if (near) app.setPlacement({ after: near.after });

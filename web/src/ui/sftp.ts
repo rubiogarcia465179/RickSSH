@@ -25,6 +25,8 @@ export class SftpPanel {
   readonly el = h('section', { class: 'sftp', hidden: true, 'aria-label': 'Files and sessions' });
   /** Shown instead of the panel when it is hidden. */
   readonly rail = h('nav', { class: 'side-rail', 'aria-label': 'Open the side panel' });
+  /** Files on the left (like MobaXterm): Sessions / Files / Transfers on top of the left column. */
+  readonly leftBar = h('div', { class: 'panel-modes left-modes', role: 'tablist', hidden: true });
   visible = false;
   mode: PanelMode = 'files';
   private view: TermView | null = null;
@@ -118,6 +120,23 @@ export class SftpPanel {
     this.renderChrome();
   }
 
+  /** The explorer sits on the left, in place of the session list (Sessions = the session list). */
+  get left(): boolean {
+    return this.app.settings.filesSide === 'left';
+  }
+
+  /** Shows the panel or hides it; on the left, hiding it shows the session list instead. */
+  private applyVisible(): void {
+    this.el.hidden = !this.visible;
+    if (this.left) {
+      this.app.sidebar.el.hidden = this.visible;
+      this.rail.hidden = true;
+    } else {
+      this.app.sidebar.el.hidden = false;
+      this.rail.hidden = this.visible;
+    }
+  }
+
   dirFor(view: TermView): string | null {
     return this.dirs.get(view.key) ?? null;
   }
@@ -125,10 +144,10 @@ export class SftpPanel {
   // ---------------------------------------------------------------- visibility and modes
 
   show(visible: boolean, mode?: PanelMode): void {
-    if (mode) this.mode = mode;
+    if (mode === 'sessions' && this.left) visible = false; // the session list is the left column itself
+    else if (mode) this.mode = mode;
     this.visible = visible;
-    this.el.hidden = !visible;
-    this.rail.hidden = visible;
+    this.applyVisible();
     this.app.renderTabs();
     if (visible) {
       const v = this.view;
@@ -140,13 +159,14 @@ export class SftpPanel {
   }
 
   setMode(mode: PanelMode): void {
+    if (mode === 'sessions' && this.left) return this.show(false);
     this.mode = mode;
     if (!this.visible) this.show(true);
     this.renderChrome();
     if (mode === 'files' && this.view && !this.path) void this.navigate(this.dirs.get(this.view.key) ?? (this.follow ? this.view.cwd : null) ?? '~');
   }
 
-  private renderChrome(): void {
+  renderChrome(): void {
     const running = [...this.app.transfers.values()].filter((t) => t.state === 'running').length;
     const tab = (mode: PanelMode, ic: string, label: string, badge?: number) => h('button', {
       class: 'panel-mode' + (this.mode === mode ? ' on' : ''),
@@ -160,6 +180,19 @@ export class SftpPanel {
       tab('transfers', 'upload', 'Transfers', running),
       h('span', { class: 'spacer' }),
       iconButton('close', `Hide panel (${this.app.settings.shortcuts.toggleSftp})`, () => this.app.toggleFiles()));
+    // On the left the same three views are tabs on top of the column, shown once a terminal is open.
+    const leftTab = (mode: PanelMode, ic: string, label: string, on: boolean, badge?: number) => h('button', {
+      class: 'panel-mode' + (on ? ' on' : ''),
+      role: 'tab',
+      'aria-selected': String(on),
+      onClick: () => (mode === 'sessions' ? this.show(false) : this.show(true, mode)),
+    }, icon(ic, 14), h('span', {}, label), badge ? h('span', { class: 'badge-count' }, String(badge)) : null);
+    this.leftBar.replaceChildren(
+      leftTab('sessions', 'server', 'Sessions', !this.visible),
+      leftTab('files', 'folder', 'Files', this.visible && this.mode === 'files'),
+      leftTab('transfers', 'upload', 'Transfers', this.visible && this.mode === 'transfers', running));
+    this.leftBar.hidden = !this.left || this.app.views.length === 0;
+    this.modeBar.hidden = this.left;
     this.filesView.hidden = this.mode !== 'files';
     this.sessionsView.hidden = this.mode !== 'sessions';
     this.transfersView.hidden = this.mode !== 'transfers';
@@ -170,7 +203,7 @@ export class SftpPanel {
       railBtn('files', 'folder', `Files (${this.app.settings.shortcuts.toggleSftp})`),
       railBtn('sessions', 'server', 'Saved sessions'),
       railBtn('transfers', 'upload', 'Transfers', running));
-    this.rail.hidden = this.visible;
+    this.rail.hidden = this.visible || this.left;
     if (this.mode === 'sessions') this.renderSessions();
     if (this.mode === 'transfers') this.renderTransfers();
   }
@@ -188,7 +221,12 @@ export class SftpPanel {
       this.entries = [];
       this.error = '';
       // Nothing to browse: the saved sessions are the useful view.
-      if (this.mode === 'files') this.mode = 'sessions';
+      if (this.mode === 'files') {
+        if (this.left) {
+          this.visible = false;
+          this.applyVisible();
+        } else this.mode = 'sessions';
+      }
       this.renderChrome();
       this.render();
       return;

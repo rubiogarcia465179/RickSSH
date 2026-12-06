@@ -5,7 +5,7 @@
 - [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
 - [4. Connect](#4-connect)
 - [5. Many terminals: tabs and split view](#5-many-terminals-tabs-and-split-view)
-- [6. The right panel: Files, Sessions, Transfers](#6-the-right-panel-files-sessions-transfers)
+- [6. The files panel: Files, Sessions, Transfers](#6-the-files-panel-files-sessions-transfers)
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
 - [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
@@ -132,7 +132,17 @@ Every terminal is a tab. Toggle **split view** with the button at the top right 
 
 Pane buttons (visible on hover and on the active pane): duplicate, open another session, VS Code, files, maximize, close. **Ctrl+Tab** / **Alt+Shift+→** move between tabs / panes.
 
-## 6. The right panel: Files, Sessions, Transfers
+**Side by side, like Windows Snap (tabs view):** drag a **tab**, a pane's title bar or a **saved session** onto the terminal. Before you let go, a translucent outline shows where it will land:
+
+- **an edge** (left, right, top, bottom): that half, next to the terminal that is there;
+- **a corner**: that quarter. The space left over offers the other open terminals ("Put a terminal here"), or *Open a saved session…*; its × gives the space back;
+- **the middle**: it takes that terminal's place.
+
+Drag the gap between two terminals to resize them (double-click it to even them out). Clicking a tab outside the layout shows that terminal alone; clicking a tab inside it brings the layout back. The tabs button in a pane's title bar (or right-click › *Take out of side by side*) sends that terminal back to its tab.
+
+## 6. The files panel: Files, Sessions, Transfers
+
+**On the left by default, like MobaXterm:** once you are connected, the left column shows that server's files instead of the session list, so the terminal keeps the whole right side. The **Sessions · Files · Transfers** tabs at the top of the column switch between them (**Ctrl+B** toggles Sessions/Files). To have the panel on the right instead: *Settings › Behavior › File explorer › Right*. The rest of this section describes the panel on the right; on the left it works the same.
 
 ![One session: its files, a link back to the sessions list, and the VS Code button](screenshots/panel-single.png)
 
