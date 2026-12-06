@@ -100,7 +100,9 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .tab-close { width: 20px; height: 20px; opacity: 0; }
 .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
 .tab-check { margin: 0; }
-.tab-new { margin: 2px 4px; align-self: center; }
+.tab-new { position: sticky; right: 0; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 24px; margin: 0 6px; padding: 0 12px 0 9px; border: 0; border-radius: 12px; background: var(--accent-2); color: #fff; font-weight: 600; font-size: 12.5px; cursor: pointer; box-shadow: 0 0 0 6px var(--bg-1, var(--bg-2)); }
+.tab-new:hover { background: var(--accent); }
+.tab-new svg { stroke-width: 2.6; }
 .tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; max-width: 55%; overflow-x: auto; scrollbar-width: none; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 

@@ -29,8 +29,23 @@ const redact = () => js(`(() => {
     for (const b of crumbs) if (b.textContent === base) b.textContent = 'admin';
     for (const b of crumbs) if (b.title) b.title = fix(b.title);
   }
-  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let n; (n = walk.nextNode());) { const t = fix(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+  const fixText = (root) => {
+    if (root.nodeType === Node.TEXT_NODE) { const t = fix(root.nodeValue); if (t !== root.nodeValue) root.nodeValue = t; return; }
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) { const t = fix(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+  };
+  fixText(document.body);
+  // Parts that redraw on their own (the status bar's live numbers rebuild it every second) are redacted as they
+  // change, before the next paint, so a screenshot taken at any moment never shows the real values.
+  if (!window.__redactObserver) {
+    window.__redactObserver = new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === 'characterData') fixText(m.target);
+        else for (const n of m.addedNodes) fixText(n);
+      }
+    });
+    window.__redactObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
   for (const i of document.querySelectorAll('input, textarea')) i.value = fix(i.value);
 })()`);
 const shot = async (n) => { await redact(); await sleep(50); fs.writeFileSync(`${out}/${n}.png`, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); console.log('shot', n); };

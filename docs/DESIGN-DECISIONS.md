@@ -5,7 +5,7 @@ Each decision lists the options considered, what was chosen, and why. Format: li
 ## ADR-1: Engine in .NET on SSH.NET (not a custom SSH stack, not spawning ssh.exe)
 
 - **Options:** write SSH ourselves; drive the system `ssh.exe` through a pseudo-console; Rust (russh); Node (ssh2); .NET with SSH.NET.
-- **Chosen:** .NET 9 + SSH.NET 2026.
+- **Chosen:** .NET 10 (LTS, supported until November 2028) + SSH.NET 2026. Moved from .NET 9 on 2026-12-06.
 - **Why:** you asked to "use existing SSH libraries and modify as little code as possible". SSH.NET is mature, MIT licensed, unmodified here, and supports everything needed: shell channels with resize, SFTP with pipelining, local/remote/dynamic forwarding, keyboard-interactive, Ed25519/ECDSA/RSA keys, AES-GCM/ChaCha20, and **post-quantum hybrid key exchange** (ML-KEM-768 and NTRU Prime). Driving `ssh.exe` would add a pseudo-console layer (latency, mangled sequences), separate connections for SFTP, and fragile password automation. The .NET 9 SDK was already on the build machine, so the result could be built, tested and measured immediately; native ARM64 builds matter on Snapdragon PCs.
 
 ## ADR-2: UI as a local web page with xterm.js, hosted in a native web view

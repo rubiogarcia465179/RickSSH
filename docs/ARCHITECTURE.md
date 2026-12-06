@@ -76,7 +76,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     web["web/<br/>TypeScript UI<br/>→ built into wwwroot"] -.bundled into.-> App & Desktop
-    Core["RickSSH.Core<br/>net9.0, cross-platform"] --> Host["RickSSH.Host<br/>net9.0, cross-platform"]
+    Core["RickSSH.Core<br/>net10.0, cross-platform"] --> Host["RickSSH.Host<br/>net10.0, cross-platform"]
     Host --> App["RickSSH.App<br/>Win32 window + WebView2<br/>Windows x64 / ARM64"]
     Host --> Desktop["RickSSH.Desktop<br/>Photino<br/>Linux, macOS"]
     Core --> Bench["tools/RickSSH.Bench"]

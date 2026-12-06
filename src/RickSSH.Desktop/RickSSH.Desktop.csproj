@@ -4,7 +4,7 @@
        Same SSH engine (RickSSH.Core), same bridge (RickSSH.Host), same web UI as the Windows app. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>rickssh</AssemblyName>
     <RootNamespace>RickSSH.Desktop</RootNamespace>
     <RuntimeIdentifiers>linux-x64;linux-arm64;osx-x64;osx-arm64;win-x64;win-arm64</RuntimeIdentifiers>

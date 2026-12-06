@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **"New SSH session" button:** the small "+" in the tab bar is now a green, labelled button that stays in view
+  however many tabs are open. It opens the same quick open: a saved session, or type user@host.
+- **.NET 10** (LTS, supported until November 2028) instead of .NET 9. Building needs the .NET 10 SDK.
+- Tests: E2E and screenshot runs stop only the RickSSH they started, never yours. Screenshots redact the status
+  bar even when it redraws during the shot.
 - **Much lighter, nothing in the background:** the Windows window no longer uses WPF (a plain Win32 window hosts
   Edge's WebView2 directly). RickSSH.exe: ~110 MB → ~15 MB; the whole app at start: 259 → 145 MB; 12 terminals
   with full history: 671 → 424 MB. Ready in ~0.35 s (was ~0.50 s). The program folder is 238 → 146 MB.

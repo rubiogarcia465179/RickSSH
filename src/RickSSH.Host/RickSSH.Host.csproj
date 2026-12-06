@@ -3,7 +3,7 @@
   <!-- Platform-neutral app logic: the bridge between the web UI and the SSH engine.
        Hosts (WPF on Windows, Photino on Linux/macOS) only provide an IHostPlatform. -->
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>RickSSH.Host</RootNamespace>
   </PropertyGroup>
 

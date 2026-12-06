@@ -32,7 +32,7 @@ Hybrid post-quantum key exchange first (`mlkem768x25519-sha256`). Host keys are 
 
 ## Build
 
-Needs .NET 9 SDK and Node 22.
+Needs .NET 10 SDK and Node 22.
 
 ```bash
 ./build.sh            # Windows, from WSL: web UI, build and all tests

@@ -1215,7 +1215,11 @@ export class App {
         }, 'tab-close'));
       this.tabsEl.append(tab);
     }
-    this.tabsEl.append(iconButton('plus', `Open a session (${this.settings.shortcuts.quickOpen})`, () => this.quickOpen(), 'tab-new'));
+    // Owner (2026-12-06): new sessions start here, so it is a big labelled button that is easy to find, and it stays
+    // in view however many tabs there are.
+    const newTitle = `Open a saved session, or type user@host (${this.settings.shortcuts.quickOpen})`;
+    this.tabsEl.append(h('button', { class: 'tab-new', title: newTitle, 'aria-label': 'New SSH session', onClick: () => this.quickOpen() },
+      icon('plus', 15), 'New SSH session'));
 
     clear(this.tabTools);
     const inSpace = this.spaceViews();
