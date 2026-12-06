@@ -98,6 +98,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 
 - **Double-click** a session (or select it and press **Enter**).
 - **Quick open:** **Ctrl+Shift+P**, type a few letters, **Enter**. **Shift+Enter** opens it on a separate connection.
+- **Quick connect:** the ⚡ button above the session list (or **Ctrl+Shift+P**), type `user@host`, `user@host:2222` or paste an `ssh -p 2222 user@host` command, **Enter**. It connects without saving a session (no password is stored for it); right-click its title bar › **Save as session…** to keep it.
 - **Drag a session onto the terminal area** to open it exactly there.
 - Right-click a folder › **Open all side by side** to open a whole environment at once.
 

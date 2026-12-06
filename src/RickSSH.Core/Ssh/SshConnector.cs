@@ -103,7 +103,7 @@ public sealed class SshConnector
             catch (SshAuthenticationException) when (profile.Auth == AuthKind.Auto && secrets.Password is null && secrets.Keys.Count > 0)
             {
                 // The session's key was refused and no password is saved: ask for it and try again, like OpenSSH.
-                var answer = await _prompts.AskSecretAsync(profile.Name, $"The key was refused. Password for {profile.Username}@{profile.Host}", offerSave: true).ConfigureAwait(false)
+                var answer = await _prompts.AskSecretAsync(profile.Name, $"The key was refused. Password for {profile.Username}@{profile.Host}", offerSave: !_store.IsTransient(profile.Id)).ConfigureAwait(false)
                              ?? throw new OperationCanceledException("Login cancelled.");
                 secrets.Password = answer.Value;
                 secrets.SavePassword = answer.Save;
@@ -117,7 +117,7 @@ public sealed class SshConnector
         }
 
         // Only save what the user agreed to save, and only after it actually worked.
-        if (secrets.SavePassword && secrets.Password is not null)
+        if (secrets.SavePassword && secrets.Password is not null && !_store.IsTransient(profile.Id))
         {
             _vault.Set(SecretKeys.Password(profile.Id), secrets.Password);
             _store.SetSecretFlags(profile.Id, true, _vault.Has(SecretKeys.Passphrase(profile.Id)), _vault.Has(SecretKeys.PrivateKey(profile.Id)));
@@ -256,7 +256,7 @@ public sealed class SshConnector
         // it up front (keyboard-interactive reuses it for "Password:" prompts).
         if (s.Password is null && (p.Auth == AuthKind.Password || p.Auth == AuthKind.Auto && s.Keys.Count == 0))
         {
-            var answer = await _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: true).ConfigureAwait(false)
+            var answer = await _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: !_store.IsTransient(p.Id)).ConfigureAwait(false)
                          ?? throw new OperationCanceledException("Login cancelled.");
             s.Password = answer.Value;
             s.SavePassword = answer.Save;
@@ -279,10 +279,10 @@ public sealed class SshConnector
             // Saved passphrase no longer matches; ask again.
         }
 
-        var answer = await _prompts.AskSecretAsync(p.Name, "Passphrase for the private key", offerSave: true).ConfigureAwait(false)
+        var answer = await _prompts.AskSecretAsync(p.Name, "Passphrase for the private key", offerSave: !_store.IsTransient(p.Id)).ConfigureAwait(false)
                      ?? throw new OperationCanceledException("Login cancelled.");
         var key = new PrivateKeyFile(new MemoryStream(Encoding.UTF8.GetBytes(keyText)), answer.Value);
-        if (answer.Save)
+        if (answer.Save && !_store.IsTransient(p.Id))
         {
             _vault.Set(SecretKeys.Passphrase(p.Id), answer.Value);
             _store.SetSecretFlags(p.Id, _vault.Has(SecretKeys.Password(p.Id)), true, _vault.Has(SecretKeys.PrivateKey(p.Id)));
@@ -322,7 +322,7 @@ public sealed class SshConnector
 
                 if (isPassword)
                 {
-                    var typed = _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: true).GetAwaiter().GetResult();
+                    var typed = _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: !_store.IsTransient(p.Id)).GetAwaiter().GetResult();
                     if (typed is not null)
                     {
                         s.Password = typed.Value;

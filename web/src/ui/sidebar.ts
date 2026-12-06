@@ -52,6 +52,7 @@ export class Sidebar {
       h('div', { class: 'sidebar-header' },
         // The name is in the window's title bar already; here only the actions.
         h('span', { class: 'spacer' }),
+        iconButton('bolt', `Quick connect: type user@host (${app.settings.shortcuts.quickOpen})`, () => app.quickOpen(null)),
         iconButton('plus', 'New session', () => void app.newSession()),
         iconButton('folderPlus', 'New folder', () => void this.newFolder(null)),
         iconButton('import', 'Import / export', (e) => this.importMenu(e)),

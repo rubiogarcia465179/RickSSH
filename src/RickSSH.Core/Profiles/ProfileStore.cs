@@ -11,6 +11,7 @@ public sealed class ProfileStore
     private readonly string _path;
     private readonly object _gate = new();
     private ProfileDocument _doc;
+    private readonly Dictionary<string, SessionProfile> _transient = new();
 
     private ProfileStore(string path, ProfileDocument doc)
     {
@@ -60,8 +61,31 @@ public sealed class ProfileStore
     {
         lock (_gate)
         {
-            var p = _doc.Sessions.FirstOrDefault(s => s.Id == id);
+            var p = _doc.Sessions.FirstOrDefault(s => s.Id == id) ?? _transient.GetValueOrDefault(id);
             return p is null ? null : Clone(p);
+        }
+    }
+
+    /// <summary>
+    /// Quick connect: a session that lives only while the app runs. It is not in the list, not
+    /// saved, and no password is ever stored for it; saving it (Upsert) makes it a normal session.
+    /// </summary>
+    public SessionProfile AddTransient(SessionProfile profile)
+    {
+        Validate(profile);
+        lock (_gate)
+        {
+            _transient[profile.Id] = Clone(profile);
+        }
+
+        return Clone(profile);
+    }
+
+    public bool IsTransient(string id)
+    {
+        lock (_gate)
+        {
+            return _transient.ContainsKey(id);
         }
     }
 
@@ -84,6 +108,7 @@ public sealed class ProfileStore
                 profile.SpaceId = null;
             }
 
+            _transient.Remove(profile.Id); // a quick-connect session you chose to keep
             var i = _doc.Sessions.FindIndex(s => s.Id == profile.Id);
             var copy = Clone(profile);
             if (i >= 0)
@@ -522,6 +547,12 @@ public sealed class ProfileStore
     {
         lock (_gate)
         {
+            if (_transient.TryGetValue(id, out var t))
+            {
+                change(t); // in memory only
+                return;
+            }
+
             var s = _doc.Sessions.FirstOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException(id);
             change(s);
             SaveLocked();

@@ -2,15 +2,23 @@ import type { App } from '../app';
 import { h, icon } from '../dom';
 import type { Profile } from '../types';
 
+/** Looks like what you would type after `ssh`: user@host, host:port, an IP, a dotted name, or `ssh …`. */
+export function looksLikeTarget(q: string): boolean {
+  const t = q.trim();
+  return /^ssh\s+\S/.test(t) || /^[^\s@]+@\[?[\w.:%-]+\]?(:\d+)?$/.test(t) || /^[\w.-]+:\d{1,5}$/.test(t) || /^\d{1,3}(\.\d{1,3}){3}$/.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(t);
+}
+
 /**
- * Quick open (Ctrl+Shift+P, or "+" on a pane / the tab bar): type a few letters of a session
- * name, host or folder, Enter to open. Sessions of the current tab are listed first.
+ * Quick open (Ctrl+Shift+P, the ⚡ button, or "+" in the tab bar): type a few letters of a
+ * session name, host or folder, Enter to open. Sessions of the current tab are listed first.
+ * Typing user@host (or a pasted ssh command) offers to connect right away, without saving.
  */
 export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, near?: { after: import('../terminals').TermView }, onCancel?: () => void): void {
   document.querySelector('.quick-open')?.remove();
-  const input = h('input', { class: 'input', placeholder: 'Open a session: type a name, host or folder…', spellcheck: 'false' });
+  const input = h('input', { class: 'input', placeholder: 'Search saved sessions, or type user@host to connect…', spellcheck: 'false' });
   const list = h('div', { class: 'qo-list', role: 'listbox' });
-  let items: Profile[] = [];
+  type Item = { kind: 'session'; s: Profile } | { kind: 'connect'; target: string };
+  let items: Item[] = [];
   let index = 0;
 
   const folderPath = (id: string | null | undefined): string => {
@@ -31,21 +39,29 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
 
   const render = () => {
     const q = input.value.trim().toLowerCase();
-    items = app.doc.sessions
+    const sessions: Item[] = app.doc.sessions
       .map((s) => ({ s, sc: score(s, q) + (space && s.spaceId === space ? 0.5 : 0) + (s.lastConnected ? 0.1 : 0) }))
       .filter((x) => x.sc >= 1)
       .sort((a, b) => b.sc - a.sc || a.s.name.localeCompare(b.s.name))
       .slice(0, 50)
-      .map((x) => x.s);
+      .map((x) => ({ kind: 'session', s: x.s }));
+    // user@host, an IP or `ssh …` goes first; a plain word that is also a host name, after the sessions.
+    const raw = input.value.trim();
+    const connect: Item[] = looksLikeTarget(raw) ? [{ kind: 'connect', target: raw }] : [];
+    const first = /@|^ssh\s|^\d{1,3}(\.\d{1,3}){3}/.test(raw) || sessions.length === 0;
+    items = first ? [...connect, ...sessions] : [...sessions, ...connect];
     index = Math.min(index, Math.max(0, items.length - 1));
-    list.replaceChildren(...items.map((s, i) => h('div', {
-      class: 'qo-item' + (i === index ? ' on' : ''),
+    const row = (it: Item, i: number) => h('div', {
+      class: 'qo-item' + (it.kind === 'connect' ? ' connect' : '') + (i === index ? ' on' : ''),
       role: 'option',
       onMousedown: (e: MouseEvent) => {
         e.preventDefault();
         pick(i, e.shiftKey);
       },
-    }, icon('server', 14), h('span', { class: 'qo-name' }, s.name), h('span', { class: 'qo-sub' }, `${s.username ? s.username + '@' : ''}${s.host}${s.port !== 22 ? ':' + s.port : ''}`), h('span', { class: 'qo-folder' }, [app.doc.spaces.find((x) => x.id === s.spaceId)?.name, folderPath(s.folderId)].filter(Boolean).join(' · ')))),
+    }, ...(it.kind === 'connect'
+      ? [icon('bolt', 14), h('span', { class: 'qo-name' }, `Connect to ${it.target.replace(/^ssh\s+/, '')}`), h('span', { class: 'qo-sub' }, 'without saving a session'), h('span', { class: 'qo-folder' }, 'Enter')]
+      : [icon('server', 14), h('span', { class: 'qo-name' }, it.s.name), h('span', { class: 'qo-sub' }, `${it.s.username ? it.s.username + '@' : ''}${it.s.host}${it.s.port !== 22 ? ':' + it.s.port : ''}`), h('span', { class: 'qo-folder' }, [app.doc.spaces.find((x) => x.id === it.s.spaceId)?.name, folderPath(it.s.folderId)].filter(Boolean).join(' · '))]));
+    list.replaceChildren(...items.map(row),
       h('div', { class: 'qo-item new', onMousedown: (e: MouseEvent) => {
         e.preventDefault();
         close();
@@ -59,12 +75,13 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     app.active?.focus();
   };
   const pick = (i: number, fresh = false) => {
-    const s = items[i];
-    picked = !!s;
+    const it = items[i];
+    picked = !!it;
     close();
-    if (!s) return;
+    if (!it) return;
+    if (it.kind === 'connect') return void app.quickConnect(it.target, near?.after);
     if (near) app.setPlacement({ after: near.after });
-    void app.open(s.id, fresh, true).then(() => onOpened?.(s.id));
+    void app.open(it.s.id, fresh, true).then(() => onOpened?.(it.s.id));
   };
 
   input.addEventListener('input', () => {
@@ -81,7 +98,7 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     render();
   });
   const overlay = h('div', { class: 'quick-open', onMousedown: (e: MouseEvent) => e.target === overlay && close() },
-    h('div', { class: 'qo-box' }, input, list, h('div', { class: 'qo-hint' }, 'Enter open · Shift+Enter open on a new connection · Esc close')));
+    h('div', { class: 'qo-box' }, input, list, h('div', { class: 'qo-hint' }, 'Enter open · Shift+Enter on a new connection · user@host connects without saving · Esc close')));
   document.body.append(overlay);
   render();
   input.focus();

@@ -416,3 +416,4 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 /* Whose files: the server's colour at the start of the path bar (name in the tooltip). */
 .path-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 2px; }
 .path-dot[hidden] { display: none; }
+.qo-item.connect svg { color: var(--accent); }

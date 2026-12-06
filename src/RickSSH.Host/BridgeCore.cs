@@ -204,6 +204,15 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 return null;
 
             // -------- sessions and folders
+            case "profiles.quick":
+            {
+                // Quick connect: "user@host[:port]" as you would type it after ssh, no saved session needed.
+                var t = QuickTarget.Parse(Str(p, "target")) ?? throw new ArgumentException("Type user@host, user@host:port or an ssh command.");
+                var user = t.User ?? Environment.UserName; // like ssh: your own user name by default
+                var name = $"{user}@{t.Host}{(t.Port == 22 ? "" : ":" + t.Port)}";
+                return _s.Profiles.AddTransient(new SessionProfile { Name = name, Host = t.Host, Port = t.Port, Username = user });
+            }
+
             case "profiles.save":
                 return SaveProfile(p);
             case "profiles.delete":

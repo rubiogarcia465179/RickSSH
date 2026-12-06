@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **Quick connect:** the ⚡ button above the session list (or Ctrl+Shift+P) takes `user@host`, `user@host:port`, an IP
+  or a pasted `ssh -p 2222 user@host` and connects at once, without a saved session. It is not listed, not reopened
+  at start, and no password is stored for it; right-click its title bar › *Save as session…* keeps it.
 - **Nothing said twice (design pass):**
   - **One session list:** the files panel's own *Sessions* view (a second list with its own search) is gone; the left
     column's *Sessions* tab is the list.

@@ -22,6 +22,24 @@ public class ProfileStoreTests
     }
 
     [Fact]
+    public void Quick_connect_sessions_are_not_listed_or_saved_until_you_keep_them()
+    {
+        using var dir = new TempDir();
+        var store = ProfileStore.Load(dir.File("s.json"));
+        var q = store.AddTransient(new SessionProfile { Name = "root@10.0.0.5", Host = "10.0.0.5", Username = "root" });
+        store.Touch(q.Id); // connecting touches it: in memory only
+
+        Assert.NotNull(store.Get(q.Id));
+        Assert.True(store.IsTransient(q.Id));
+        Assert.Empty(store.Snapshot().Sessions);
+        Assert.Empty(ProfileStore.Load(dir.File("s.json")).Snapshot().Sessions);
+
+        store.Upsert(store.Get(q.Id)!); // "Save as session"
+        Assert.False(store.IsTransient(q.Id));
+        Assert.Equal(q.Id, Assert.Single(ProfileStore.Load(dir.File("s.json")).Snapshot().Sessions).Id);
+    }
+
+    [Fact]
     public void Duplicate_gets_new_id_and_unique_name()
     {
         using var dir = new TempDir();

@@ -215,6 +215,8 @@ export class App {
     on('toast', ({ level, text }) => toast(text, level));
     on('profiles', ({ doc }) => {
       this.doc = doc;
+      // A quick-connect session you saved is a normal one now.
+      this.quickProfiles = this.quickProfiles.filter((q) => !doc.sessions.some((s: Profile) => s.id === q.id));
       for (const v of this.views) {
         const p = doc.sessions.find((s: Profile) => s.id === v.profile.id);
         if (p) {
@@ -238,7 +240,7 @@ export class App {
 
   /** Opens a terminal. <paramref name="reveal"/> switches to "All" if the session is in another tab. */
   async open(profileId: string, forceNew = false, reveal = true): Promise<TermView | null> {
-    const profile = this.doc.sessions.find((s) => s.id === profileId);
+    const profile = this.profileById(profileId);
     if (!profile) return null;
     const space = this.settings.activeSpace;
     if (reveal && space !== null && profile.spaceId !== space) this.setSpace(null);
@@ -423,6 +425,35 @@ export class App {
     this.saveSettingsSoon();
     this.renderAll();
     this.active?.focus();
+  }
+
+  /** Quick connect sessions (user@host typed in quick open): open until the app closes, not saved. */
+  quickProfiles: Profile[] = [];
+
+  profileById(id: string): Profile | undefined {
+    return this.doc.sessions.find((s) => s.id === id) ?? this.quickProfiles.find((s) => s.id === id);
+  }
+
+  isQuick(view: TermView): boolean {
+    return this.quickProfiles.some((q) => q.id === view.profile.id);
+  }
+
+  /** Connects to "user@host[:port]" (or a pasted ssh command) without a saved session. */
+  async quickConnect(target: string, near?: TermView): Promise<void> {
+    try {
+      const profile = await rpc<Profile>('profiles.quick', { target });
+      this.quickProfiles.push(profile);
+      if (near) this.setPlacement({ after: near });
+      await this.open(profile.id, false, false);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+
+  /** Keeps a quick-connect session: the session editor opens with it filled in. */
+  async saveQuick(view: TermView): Promise<void> {
+    const saved = await openSessionEditor(this, view.profile, null);
+    if (saved) toast(`Saved "${saved.profile.name}" in your sessions.`, 'success');
   }
 
   async newSession(folderId: string | null = null): Promise<void> {
@@ -833,6 +864,7 @@ export class App {
       { label: 'Duplicate (same server, instant)', hint: sc.duplicateTab, action: () => this.hooks.duplicate(view) },
       { label: 'Open another session here…', hint: sc.quickOpen, action: () => this.quickOpen(view) },
       { label: 'Open folder in VS Code', hint: sc.openVsCode, disabled: !view.info, action: () => void this.openVsCode(view) },
+      ...(this.isQuick(view) ? [{ label: 'Save as session…', action: () => void this.saveQuick(view) }] : []),
       { label: 'Rename tab...', hint: sc.renameTab, action: () => void this.renameTab(view) },
       { label: this.viewMode === 'tabs' ? 'Show side by side' : 'Maximize', hint: sc.maximizePane, action: () => this.toggleMaximize(view) },
       { label: 'Minimize (keep it as a tab)', disabled: this.viewMode === 'tabs' && this.spaceViews().length < 2, action: () => this.minimize(view) },
@@ -957,7 +989,7 @@ export class App {
   }
 
   private persistOpen(): void {
-    this.settings.openProfiles = this.views.map((v) => v.profile.id);
+    this.settings.openProfiles = this.views.filter((v) => !this.isQuick(v)).map((v) => v.profile.id);
     this.saveSettingsSoon();
   }
 
