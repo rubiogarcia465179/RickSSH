@@ -7,9 +7,10 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { sendAck, sendResize } from './bridge';
 import { h, icon, iconButton } from './dom';
 import { droppedImage } from './drop';
+import { KeywordHighlighter } from './highlight';
 import { groupColor } from './layout';
 import { themeFor, type Settings } from './settings';
-import { newId, type Profile, type TerminalInfo } from './types';
+import { newId, type Profile, type ServerStats, type TerminalInfo } from './types';
 
 export const PANE_MIME = 'application/x-rickssh-pane';
 
@@ -87,7 +88,13 @@ export class TermView {
   private sentSize = '';
   private readonly resizeObserver: ResizeObserver;
 
+  /** CPU, memory and disk of the server (status bar); null when the server has no /proc. */
+  stats: ServerStats | null | undefined = undefined;
+  private highlighter!: KeywordHighlighter;
+  private settings: Settings;
+
   constructor(public profile: Profile, settings: Settings, hooks: TermHooks) {
+    this.settings = settings;
     this.title = profile.name;
     this.body = h('div', { class: 'pane-body' });
     // The title bar is the drag handle for arranging panes; buttons give one-click actions.
@@ -129,6 +136,11 @@ export class TermView {
     });
     // The few pixels below the last row show the pane, not xterm's default black.
     this.body.style.backgroundColor = String(themeFor(settings).background);
+    this.highlighter = new KeywordHighlighter(this.term, () => this.settings.highlightKeywords, () => {
+      const t = themeFor(this.settings);
+      const hex = (c: unknown, fallback: string) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
+      return { error: hex(t.brightRed ?? t.red, '#f14c4c'), warn: hex(t.brightYellow ?? t.yellow, '#e5c07b') };
+    });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
     const unicode = new Unicode11Addon();
@@ -307,7 +319,10 @@ export class TermView {
    * into the new shell. Scrollback stays.
    */
   resetModes(): void {
-    this.term.write('\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b>\x1b[!p\x1b[0 q\x1b[?25h');
+    // Leave the alternate screen only when in it: xterm.js also restores the saved cursor on
+    // ?1049l, which would send the cursor to the top-left and let new output overwrite old text.
+    if (this.term.buffer.active.type === 'alternate') this.term.write('\x1b[?1049l');
+    this.term.write('\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b>\x1b[!p\x1b[0 q\x1b[?25h');
   }
 
   /** One pending reconnect at most; <paramref name="fn"/> null cancels it. */
@@ -388,6 +403,7 @@ export class TermView {
   }
 
   applySettings(s: Settings): void {
+    this.settings = s;
     const o = this.term.options;
     o.fontFamily = s.fontFamily;
     o.fontSize = s.fontSize;
@@ -398,6 +414,8 @@ export class TermView {
     o.theme = themeFor(s);
     this.body.style.backgroundColor = String(o.theme.background);
     this.scheduleFit();
+    if (s.highlightKeywords) this.highlighter.refresh();
+    else this.highlighter.clear();
   }
 
   focus(): void {

@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- **The server's CPU, RAM and disk in the status bar** (Linux servers), like MobaXterm's footer: *CPU 12%  RAM 41%
+  Disk 66%*, yellow from 75 % and red from 90 %; the tooltip gives cores, load and sizes. Read every 5 s from `/proc`
+  and `df` on a separate channel of the same connection, only for the terminal you are looking at and only while the
+  window is visible. Nothing is installed on the server. *Settings › Behavior* turns it off.
+- **ERROR and WARN stand out:** *error, fatal, critical, failed, failure, panic* in red and *warn, warning* in yellow,
+  in the terminal theme's colours. The text the server sent is not changed (a colour layer on top), and full-screen
+  programs (vim, less, htop) are left alone. *Settings › Appearance* turns it off.
+- **Reconnecting no longer moves the cursor to the top-left:** the terminal reset left the alternate screen even when
+  it was not on it, which in xterm.js also restores a saved cursor, so new output overwrote old text.
+
 - **Terminals behave like windows (Snap):** every terminal you open places itself side by side with the others,
   grouped by server IP, without pressing anything. Then you move it wherever you want: drag a title bar, a tab or a
   saved session onto a terminal, and an outline shows the half, quarter or place it will take before you let go.

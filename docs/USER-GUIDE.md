@@ -101,7 +101,9 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Drag a session onto the terminal area** to open it exactly there.
 - Right-click a folder › **Open all side by side** to open a whole environment at once.
 
-The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with.
+The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with. On the right, **CPU · RAM · Disk** show how busy the server is (Linux servers; yellow from 75 %, red from 90 %; hover for cores, load and sizes). They are read every 5 s over the same connection, without installing anything.
+
+In the output, **ERROR** (also *fatal, critical, failed, panic*) is shown in red and **WARN** in yellow. Full-screen programs such as vim or less are left alone; *Settings › Appearance* turns it off.
 
 If a connection drops, the terminal reconnects by itself and keeps its scrollback. It keeps trying (1, 2, 5, 10, 30 s) and tries again at once when the PC wakes up, the window gets focus, or the network comes back. After you type `exit`, press **Enter** to reconnect.
 

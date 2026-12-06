@@ -42,6 +42,10 @@ export interface Settings {
   filesSide: 'left' | 'right';
   /** Show dot files (.cache, .config...) in the file explorer. */
   showHidden: boolean;
+  /** Colour ERROR (red) and WARN (yellow) words in terminal output. */
+  highlightKeywords: boolean;
+  /** The server's CPU, memory and disk in the status bar (Linux servers). */
+  serverStats: boolean;
   restoreSessions: boolean;
   /** 2: files panel on Ctrl+B, and sessions not reopened at startup unless turned on again. */
   version: number;
@@ -76,6 +80,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoOpenFiles: true,
   filesSide: 'left',
   showHidden: false,
+  highlightKeywords: true,
+  serverStats: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
   version: 5,
   openProfiles: [],

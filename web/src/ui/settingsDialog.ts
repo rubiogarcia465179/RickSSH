@@ -239,7 +239,11 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
         LINE_SPACING.map(([v, label]) => [String(v), label] as [string, string]), (v) => {
           s.lineHeight = Number(v);
           preview();
-        }))));
+        }))),
+    check(s.highlightKeywords, (v) => {
+      s.highlightKeywords = v;
+      preview();
+    }, 'Highlight ERROR in red and WARN in yellow'));
 
   /** Monospace fonts installed on this computer (the first one that is there is used); "Other…" takes a CSS font list. */
   function fontPicker(): HTMLElement {
@@ -280,6 +284,7 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
     h('h3', {}, 'Panels'),
     field('File explorer', select(s.filesSide, [['left', 'Left, in place of the session list while connected (like MobaXterm)'], ['right', 'Right, next to the terminal']], (v) => (s.filesSide = v))),
     check(s.autoOpenFiles, (v) => (s.autoOpenFiles = v), 'Show the server\'s files when connected'),
+    check(s.serverStats, (v) => (s.serverStats = v), 'Show the server\'s CPU, memory and disk in the status bar'),
     field('Session list order', select(s.sidebarSort, [['alpha', 'A–Z'], ['manual', 'My own order (drag and drop)']], (v) => (s.sidebarSort = v))),
     h('h3', {}, 'VS Code'),
     field('VS Code executable (leave empty to find it automatically)', h('input', { class: 'input', value: s.codePath, placeholder: 'auto', onInput: (e: Event) => (s.codePath = (e.target as HTMLInputElement).value) })),

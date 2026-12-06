@@ -187,3 +187,14 @@ export function blankProfile(folderId: string | null, spaceId: string | null = n
     hasVaultKey: false,
   };
 }
+
+/** CPU, memory and disk of a Linux server (rpc server.stats). */
+export interface ServerStats {
+  cpuPercent: number | null;
+  memUsedKb: number;
+  memTotalKb: number;
+  diskUsedKb: number;
+  diskTotalKb: number;
+  load1: number;
+  cores: number;
+}

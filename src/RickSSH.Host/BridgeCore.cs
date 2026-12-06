@@ -345,6 +345,15 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
             case "vscode.available":
                 return VsCodeLauncher.Find(_ui.OsName) is not null;
+            case "server.stats":
+            {
+                // CPU, memory and disk of the active terminal's server (Linux), on its own exec channel.
+                var term = Term(p);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var (_, output) = await term.Connection.RunAsync(ServerStats.Command, cts.Token);
+                return ServerStats.Parse(output);
+            }
+
             case "term.cwd":
                 return _sessions.Get(Str(p, "id"))?.Cwd;
 

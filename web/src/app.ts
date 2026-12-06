@@ -4,7 +4,7 @@ import { autoLayout, groupColor } from './layout';
 import { parseSettings, type Settings } from './settings';
 import { comboFromEvent, findAction, type ActionId } from './shortcuts';
 import { PANE_MIME, shortPath, TermView, type TermHooks } from './terminals';
-import type { LocalAddress, Profile, ProfileDoc, TerminalInfo, TransferProgress } from './types';
+import type { LocalAddress, Profile, ProfileDoc, ServerStats, TerminalInfo, TransferProgress } from './types';
 import { applyAppTheme, findAppTheme, isDark } from './appThemes';
 import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast } from './ui/dialogs';
 import { MultiExecBar } from './ui/multiexec';
@@ -157,6 +157,8 @@ export class App {
 
     this.renderAll();
     setInterval(() => this.active?.state === 'open' && this.renderStatus(), 30_000); // Keeps "Up" current
+    setInterval(() => void this.pollStats(), 5000);
+    document.addEventListener('visibilitychange', () => void this.pollStats());
     if (this.settings.restoreSessions && !isDev) {
       for (const id of this.settings.openProfiles) {
         if (this.doc.sessions.some((s) => s.id === id)) void this.open(id, false, false);
@@ -354,6 +356,7 @@ export class App {
       view.sendSize();
       this.renderAll(); // the IP is known now, so the automatic arrangement can put it with its server
       this.sidebar.render();
+      void this.pollStats();
       if (this.settings.filesSide === 'left') {
         // Like MobaXterm: connecting shows that server's files where the session list was.
         if (this.settings.autoOpenFiles && view === this.active) this.sftp.show(true, 'files');
@@ -428,6 +431,7 @@ export class App {
       this.renderStatus();
       this.sftp.bind(view);
       this.markActivePane();
+      void this.pollStats();
     }
     if (focus) view?.focus();
   }
@@ -1229,6 +1233,43 @@ export class App {
     return same.length > 1 ? `${v.title} (${same.indexOf(v) + 1})` : v.title;
   }
 
+  private statsBusy = false;
+
+  /** The active server's CPU, memory and disk, every 5 s while the window is visible. */
+  async pollStats(): Promise<void> {
+    const v = this.active;
+    if (!this.settings.serverStats || !v?.info || v.state !== 'open' || v.stats === null || this.statsBusy || document.visibilityState !== 'visible') return;
+    this.statsBusy = true;
+    try {
+      const r = await rpc<ServerStats | null>('server.stats', { term: v.info.id });
+      // Every terminal on that server shows the same numbers.
+      for (const x of this.views) if (x.profile.id === v.profile.id) x.stats = r;
+      if (this.active?.profile.id === v.profile.id) this.renderStatus();
+    } catch {
+      /* keep the last numbers */
+    } finally {
+      this.statsBusy = false;
+    }
+  }
+
+  /** "CPU 12%  RAM 41%  Disk 66%", quiet until something runs high. */
+  private statsView(s: ServerStats): HTMLElement {
+    const pct = (used: number, total: number) => (total > 0 ? Math.round((100 * used) / total) : null);
+    const gb = (kb: number) => formatBytes(kb * 1024);
+    const cpu = s.cpuPercent === null ? null : Math.round(s.cpuPercent);
+    const ram = pct(s.memUsedKb, s.memTotalKb);
+    const disk = pct(s.diskUsedKb, s.diskTotalKb);
+    const item = (label: string, p: number | null) => p === null ? null
+      : h('span', { class: 'stat' + (p >= 90 ? ' hot' : p >= 75 ? ' warm' : '') }, h('span', { class: 'status-label' }, label), `${p}%`);
+    const title = [
+      cpu !== null ? `CPU ${cpu}% (${s.cores} core${s.cores === 1 ? '' : 's'}, load ${s.load1.toFixed(2)})` : null,
+      s.memTotalKb ? `Memory: ${gb(s.memUsedKb)} of ${gb(s.memTotalKb)} in use` : null,
+      s.diskTotalKb ? `Disk (/): ${gb(s.diskUsedKb)} of ${gb(s.diskTotalKb)} used` : null,
+      'Read every 5 s over this connection. Nothing is installed on the server.',
+    ].filter(Boolean).join('\n');
+    return h('span', { class: 'status-stats', title }, item('CPU', cpu), item('RAM', ram), item('Disk', disk));
+  }
+
   renderStatus(): void {
     clear(this.status);
     const v = this.active;
@@ -1253,6 +1294,7 @@ export class App {
         v.cwd ? h('span', { class: 'mono status-cwd', title: `Current folder: ${v.cwd}\nDropped and pasted files go here` }, shortPath(v.cwd)) : null);
     }
     this.status.append(h('span', { class: 'spacer' }));
+    if (v?.state === 'open' && v.stats && this.settings.serverStats) this.status.append(this.statsView(v.stats));
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');
     if (running.length) {
       const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
