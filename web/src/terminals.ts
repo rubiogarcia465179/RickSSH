@@ -42,8 +42,6 @@ export interface TermHooks {
   duplicate(view: TermView): void;
   addPane(view: TermView): void;
   vscode(view: TermView): void;
-  /** Take this terminal out of side by side (it stays open as a tab). */
-  untile(view: TermView): void;
   osc52(text: string): void;
 }
 
@@ -93,21 +91,21 @@ export class TermView {
     this.title = profile.name;
     this.body = h('div', { class: 'pane-body' });
     // The title bar is the drag handle for arranging panes; buttons give one-click actions.
-    const header = h('div', { class: 'pane-header', draggable: 'true', title: 'Drag to rearrange · double-click to maximize', onDblclick: (e: MouseEvent) => !(e.target as HTMLElement).closest('button') && hooks.toggleMaximize(this) },
+    const header = h('div', { class: 'pane-header', draggable: 'true', title: 'Drag to move it (edges and corners snap) · double-click to maximize · right-click for more', onDblclick: (e: MouseEvent) => !(e.target as HTMLElement).closest('button') && hooks.toggleMaximize(this) },
       h('span', { class: 'grip' }, icon('grip', 12)), this.dotEl, this.titleEl, this.metaEl,
       h('span', { class: 'spacer' }),
-      iconButton('copy', 'Duplicate: another terminal on this server (instant)', () => hooks.duplicate(this)),
-      iconButton('plus', 'Open another session next to this one', () => hooks.addPane(this)),
-      iconButton('code', 'Open this folder in VS Code (Remote-SSH)', () => hooks.vscode(this)),
-      iconButton('files', 'Files on this server', () => hooks.openSftp(this)),
-      iconButton('tabs', 'Take out of side by side (back to a tab)', () => hooks.untile(this), 'pane-untile'),
-      iconButton('maximize', 'Maximize / restore', () => hooks.toggleMaximize(this)),
+      // Title and close only, like a window; everything else is on the right-click menu.
       iconButton('close', 'Close', () => hooks.close(this)));
     header.addEventListener('dragstart', (e) => {
       e.dataTransfer!.setData(PANE_MIME, this.key);
       e.dataTransfer!.effectAllowed = 'move';
       this.frame.classList.add('dragging');
       TermView.dragging = this.key;
+    });
+    header.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      hooks.focus(this);
+      hooks.contextMenu(this, e);
     });
     header.addEventListener('dragend', () => {
       this.frame.classList.remove('dragging');
@@ -297,7 +295,9 @@ export class TermView {
   writeNotice(text: string): void {
     const b = this.term.buffer.active;
     const atStart = b.baseY + b.cursorY === 0 && b.cursorX === 0;
-    this.term.write(`${atStart ? '' : '\r\n'}\x1b[2m${text}\x1b[0m\r\n`);
+    // Erase what is below: a program that had moved the cursor up (or a long wrapped line) would
+    // otherwise leave old text glued to the end of the notice.
+    this.term.write(`${atStart ? '' : '\r\n'}\x1b[J\x1b[2m${text}\x1b[0m\r\n`);
   }
 
   /**

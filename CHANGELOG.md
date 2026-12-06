@@ -3,14 +3,31 @@
 
 ## Unreleased
 
+- **Terminals behave like windows (Snap):** every terminal you open places itself side by side with the others,
+  grouped by server IP, without pressing anything. Then you move it wherever you want: drag a title bar, a tab or a
+  saved session onto a terminal, and an outline shows the half, quarter or place it will take before you let go.
+  Once you move or resize something your layout is kept (also when you open a session from another session tab), and
+  new terminals open beside their server's, never squeezing one below about 45 columns. **Maximize** (double-click a
+  title bar, Ctrl+Shift+Enter or Ctrl+Shift+D) shows one at a time; **Minimize** (right-click a title bar) keeps it
+  as a tab, and clicking the tab brings it back to the same place; **Arrange by server** (Ctrl+Shift+L) goes back to
+  the automatic arrangement. Terminals glide to their new places (off with reduced motion). Split view, free layout, server group headers and filter chips are gone: one model instead
+  of three. Side by side is now the default (existing settings are moved to it).
+- **Less on screen (design pass):** a title bar is the server, the folder and ×; duplicate, open another session,
+  files, VS Code, maximize and minimize are on its right-click menu. VS Code is one button, at the top right (it opens
+  the folder selected in Files, or the one you are in). The Files view lost its bottom bar and the *‹ Sessions* link,
+  which repeated the right-click menu and the Sessions tab.
+- **One clear line when a connection drops:** *Connection lost: … Reconnecting in 1 s… (Enter: now)*, and when it
+  gives up, *Could not reconnect. Press Enter to reconnect.* Notices erase leftover text below them, so nothing old
+  is glued to their end.
+- **One message at a time:** notifications appear in the bottom-right corner, one at a time, instead of stacking up
+  over the middle of the window.
+- **Hidden files hidden by default** in the Files view, like a file manager; the eye button or Ctrl+H shows them.
+- **Font picker:** Settings › Appearance lists the monospace fonts installed on your computer (or *Other…* for your
+  own), and line spacing is *Compact · Normal · Comfortable · Spacious* instead of a number.
+
 - **Files on the left, like MobaXterm:** once you are connected, the left column shows the server's files in place
   of the session list (tabs *Sessions · Files · Transfers* on top), so the terminal gets the whole right side.
   *Settings › Behavior › File explorer* puts it back on the right. Narrow panels hide the date column.
-- **Side by side, like Windows Snap:** in tabs view, drag a tab, a pane's title bar or a saved session onto the
-  terminal. A translucent outline shows where it will land before you let go: an edge gives that half, a corner a
-  quarter (the space left over offers the other open terminals, like snap assist), the middle replaces. Terminals glide
-  to their new places (View Transitions, off with reduced motion). The gap between them resizes; a pane's tabs button
-  sends it back to its tab; clicking a tab outside the layout shows it alone, and a tab inside brings the layout back.
 - **No more junk characters after the PC was idle:** a reconnected shell starts from clean terminal modes, so mouse
   tracking or focus reports left on by the old session (vim, tmux, Claude Code...) no longer type `[I`, `[O` or
   `[<35;..M` when you come back to the window. Characters are redrawn after sleep (the GPU can return a stale glyph

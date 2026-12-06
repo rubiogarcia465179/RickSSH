@@ -32,6 +32,9 @@ export class SftpPanel {
   private view: TermView | null = null;
   private path: string | null = null;
   private entries: RemoteEntry[] = [];
+  /** Everything in the folder, hidden files included; `entries` is what is shown. */
+  private all: RemoteEntry[] = [];
+  private readonly hiddenBtn: HTMLButtonElement;
   private readonly selected = new Set<string>();
   private lastClicked = -1;
   private follow = true;
@@ -50,11 +53,11 @@ export class SftpPanel {
   private readonly crumbs = h('div', { class: 'crumbs', title: 'Click a folder to go there · click empty space to type a path' });
   private readonly pathInput = h('input', { class: 'input mono path', spellcheck: 'false', hidden: true });
   private readonly list = h('div', { class: 'file-list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true' });
-  private readonly actions = h('div', { class: 'file-actions' });
   private readonly transfersEl = h('div', { class: 'transfers' });
   private readonly sessionList = h('div', { class: 'panel-sessions' });
 
   constructor(private readonly app: App) {
+    this.hiddenBtn = iconButton('eye', 'Show hidden files (Ctrl+H)', () => this.toggleHidden(), this.app.settings.showHidden ? 'on' : '');
     const followBox = h('input', { type: 'checkbox', checked: this.follow, onChange: (e: Event) => {
       this.follow = (e.target as HTMLInputElement).checked;
       if (this.follow && this.view?.cwd) void this.navigate(this.view.cwd);
@@ -75,11 +78,11 @@ export class SftpPanel {
         iconButton('refresh', 'Refresh', () => void this.refresh()),
         iconButton('folderPlus', 'New folder', () => void this.mkdir()),
         iconButton('upload', 'Upload files…', () => void this.uploadDialog()),
+        this.hiddenBtn,
         h('span', { class: 'spacer' }),
         h('label', { class: 'check mini', title: "Follow the terminal's current folder" }, followBox, 'follow terminal')),
       h('div', { class: 'sftp-path' }, this.crumbs, this.pathInput),
-      this.list,
-      this.actions);
+      this.list);
 
     const search = h('input', { class: 'input', placeholder: 'Search saved sessions', spellcheck: 'false', onInput: (e: Event) => {
       this.sessionFilter = (e.target as HTMLInputElement).value.trim().toLowerCase();
@@ -135,6 +138,22 @@ export class SftpPanel {
       this.app.sidebar.el.hidden = false;
       this.rail.hidden = this.visible;
     }
+  }
+
+  private shownEntries(): RemoteEntry[] {
+    return this.app.settings.showHidden ? this.all : this.all.filter((e) => !e.name.startsWith('.'));
+  }
+
+  /** Dot files (.cache, .config...) are hidden by default, like in a file manager; Ctrl+H shows them. */
+  toggleHidden(): void {
+    this.app.settings.showHidden = !this.app.settings.showHidden;
+    this.app.saveSettingsSoon();
+    this.hiddenBtn.classList.toggle('on', this.app.settings.showHidden);
+    this.hiddenBtn.title = this.app.settings.showHidden ? 'Hide hidden files (Ctrl+H)' : 'Show hidden files (Ctrl+H)';
+    this.entries = this.shownEntries();
+    this.selected.clear();
+    this.lastClicked = -1;
+    this.render();
   }
 
   dirFor(view: TermView): string | null {
@@ -252,7 +271,6 @@ export class SftpPanel {
       const v = onScreen[0] ?? this.view;
       this.switcher.className = 'session-switcher solo';
       append(this.switcher,
-        h('button', { class: 'back-link', title: 'All saved sessions', onClick: () => this.setMode('sessions') }, '‹ Sessions'),
         v ? h('span', { class: 'switch-current' }, h('span', { class: 'dot', style: { background: groupColor(v.group) } }), h('b', {}, this.app.numberedTitle(v)), h('span', { class: 'muted' }, v.profile.host)) : null);
       return;
     }
@@ -287,7 +305,8 @@ export class SftpPanel {
       const r = await rpc<{ path: string; entries: RemoteEntry[] }>('sftp.list', { term: view.info.id, path });
       if (view !== this.view) return;
       this.path = r.path;
-      this.entries = r.entries;
+      this.all = r.entries;
+      this.entries = this.shownEntries();
       this.error = '';
       this.selected.clear();
       this.lastClicked = -1;
@@ -344,7 +363,7 @@ export class SftpPanel {
     } else if (this.error) {
       this.list.append(h('div', { class: 'file-empty' }, this.error));
     } else if (!this.loading && this.entries.length === 0 && this.path) {
-      this.list.append(h('div', { class: 'file-empty' }, 'Empty folder. Drop files here to upload.'));
+      this.list.append(h('div', { class: 'file-empty' }, this.all.length ? `Only hidden files here (${this.all.length}). Ctrl+H shows them.` : 'Empty folder. Drop files here to upload.'));
     }
     this.entries.forEach((e, i) => {
       const row = h('div', {
@@ -367,7 +386,6 @@ export class SftpPanel {
         h('span', { class: 'file-date' }, new Date(e.modified).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })));
       this.list.append(row);
     });
-    this.renderActions();
   }
 
   /** The folder an action applies to: the selected folder, or the folder being shown. */
@@ -378,24 +396,10 @@ export class SftpPanel {
     return { path: this.path, name: this.path === '/' ? '/' : this.path.split('/').filter(Boolean).pop() ?? this.path, selected: false };
   }
 
-  /** Bottom bar: the main things to do with the selection or the current folder. */
-  private renderActions(): void {
-    clear(this.actions);
-    const folder = this.targetFolder();
-    if (!this.view?.info || !folder) return;
-    const files = this.selection().filter((e) => !e.isDirectory || this.selection().length > 1);
-    this.actions.append(
-      h('button', {
-        class: 'btn vscode-btn',
-        title: `Open ${folder.path} in Visual Studio Code (Remote-SSH)`,
-        onClick: () => void this.app.openVsCode(this.view, folder.path),
-      }, icon('code', 15), h('span', {}, 'Open in Visual Studio Code'), h('span', { class: 'vscode-folder' }, folder.name)),
-      h('div', { class: 'file-actions-row' },
-        files.length
-          ? h('button', { class: 'btn plain small', onClick: () => void this.download(this.selection().map((e) => e.path)) }, icon('download', 13), `Download ${files.length > 1 ? files.length + ' items' : ''}`.trim())
-          : null,
-        h('button', { class: 'btn plain small', title: 'cd to this folder in the terminal', onClick: () => this.view?.info && sendInput(this.view.info.id, `cd ${quote(folder.path)}\r`) }, 'cd here'),
-        h('button', { class: 'btn plain small', title: 'Copy the folder path', onClick: () => void rpc('clip.writeText', { text: folder.path }).then(() => toast('Path copied')) }, 'Copy path')));
+  /** The folder VS Code opens: the selected folder, else the one shown (for this terminal). */
+  folderFor(view: TermView): string | null {
+    if (this.visible && view === this.view) return this.targetFolder()?.path ?? null;
+    return this.dirFor(view);
   }
 
   // ---------------------------------------------------------------- sessions view
@@ -579,6 +583,7 @@ export class SftpPanel {
       this.selected.clear();
       this.render();
     } else if (e.key === 'c' && e.ctrlKey && !e.shiftKey) this.copyToClipboard(items);
+    else if (e.key.toLowerCase() === 'h' && e.ctrlKey && !e.shiftKey) this.toggleHidden();
     else if (e.key === 'a' && e.ctrlKey) {
       this.entries.forEach((x) => this.selected.add(x.path));
       this.render();

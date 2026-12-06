@@ -102,3 +102,55 @@ export function signature(t: Tile | null): string {
   if (!t) return '';
   return t.t === 'leaf' ? t.key : `${t.dir}(${signature(t.a)},${signature(t.b)})`;
 }
+
+/** Equal parts in one direction: a, b, c → split(a, split(b, c)) with ratios 1/3 and 1/2. */
+export function even(dir: 'row' | 'col', parts: Tile[]): Tile {
+  if (parts.length === 1) return parts[0];
+  return { t: 'split', dir, a: parts[0], b: even(dir, parts.slice(1)), ratio: 1 / parts.length };
+}
+
+/**
+ * The automatic arrangement as a snap layout: rows of server groups, each group a grid of its
+ * terminals (from autoLayout). The user can move anything afterwards.
+ */
+export function fromGroups(rows: { rows: string[][] }[][]): Tile | null {
+  if (rows.length === 0) return null;
+  return even('col', rows.map((row) => even('row', row.map((g) => even('col', g.rows.map((r) => even('row', r.map(leaf))))))));
+}
+
+/** Where a leaf sits, in the units of <paramref name="w"/> x <paramref name="h"/>. */
+export function leafRect(t: Tile, key: string, w = 1, h = 1, x = 0, y = 0): { x: number; y: number; w: number; h: number } | null {
+  if (t.t === 'leaf') return t.key === key ? { x, y, w, h } : null;
+  if (t.dir === 'row') return leafRect(t.a, key, w * t.ratio, h, x, y) ?? leafRect(t.b, key, w * (1 - t.ratio), h, x + w * t.ratio, y);
+  return leafRect(t.a, key, w, h * t.ratio, x, y) ?? leafRect(t.b, key, w, h * (1 - t.ratio), x, y + h * t.ratio);
+}
+
+/** The smallest half worth making, in pixels (about 45 columns, or 8 rows). */
+export const MIN_PART = { w: 360, h: 160 };
+
+/**
+ * A new terminal joins the layout next to its siblings, like a new window that opens beside the
+ * others. <paramref name="near"/> lists candidates in tiers (the terminal it was opened from,
+ * then terminals on the same server); within the first tier that has room, the largest space is
+ * split along its longer side. A space is only split when both halves stay usable; if no
+ * candidate has room, the largest space on screen is split.
+ */
+export function insertNear(t: Tile | null, key: string, near: string | null | string[][], w = 1600, h = 900, min = MIN_PART): Tile {
+  if (!t) return leaf(key);
+  const all = leaves(t);
+  const tiers = near === null ? [] : typeof near === 'string' ? [[near]] : near;
+  const info = (k: string) => {
+    const r = leafRect(t, k, w, h)!;
+    // Character cells are about twice as tall as wide: split sideways unless the space is narrow.
+    const dir: 'row' | 'col' = r.w / r.h >= 1.2 ? 'row' : 'col';
+    return { k, r, dir, area: r.w * r.h, fits: dir === 'row' ? r.w / 2 >= min.w : r.h / 2 >= min.h };
+  };
+  const largest = (ks: string[]) => ks.map(info).sort((a, b) => b.area - a.area)[0];
+  let pick: ReturnType<typeof info> | undefined;
+  for (const tier of tiers) {
+    pick = largest(tier.filter((k) => all.includes(k)).filter((k) => info(k).fits));
+    if (pick) break;
+  }
+  pick ??= largest(all);
+  return replaceLeaf(t, pick.k, split(pick.dir, leaf(pick.k), leaf(key)));
+}

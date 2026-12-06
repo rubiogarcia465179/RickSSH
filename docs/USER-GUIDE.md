@@ -4,7 +4,7 @@
 - [2. First start: your first session](#2-first-start-your-first-session)
 - [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
 - [4. Connect](#4-connect)
-- [5. Many terminals: tabs and split view](#5-many-terminals-tabs-and-split-view)
+- [5. Many terminals: side by side, like windows](#5-many-terminals-side-by-side-like-windows)
 - [6. The files panel: Files, Sessions, Transfers](#6-the-files-panel-files-sessions-transfers)
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
@@ -77,7 +77,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 
 ![Session tabs and folders](screenshots/tabs-all.png)
 
-**Session tabs** (top of the sidebar: *All, Work, Home, Local, VPN*, plus your own with **+**) separate environments. A tab shows its own sessions **and only its own open terminals**; switching tabs never disconnects anything. *All* shows everything, with a small badge naming each session's tab. Right-click a tab to rename, move, delete it, or *Open all in split view*. **Ctrl+Shift+PageDown / PageUp** cycles through tabs.
+**Session tabs** (top of the sidebar: *All, Work, Home, Local, VPN*, plus your own with **+**) separate environments. A tab shows its own sessions **and only its own open terminals**; switching tabs never disconnects anything. *All* shows everything, with a small badge naming each session's tab. Right-click a tab to rename, move, delete it, or *Open all side by side*. **Ctrl+Shift+PageDown / PageUp** cycles through tabs.
 
 **Folders** work like File Explorer:
 - **New folder** (folder icon at the top, or right-click a folder › *New subfolder*).
@@ -99,46 +99,44 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Double-click** a session (or select it and press **Enter**).
 - **Quick open:** **Ctrl+Shift+P**, type a few letters, **Enter**. **Shift+Enter** opens it on a separate connection.
 - **Drag a session onto the terminal area** to open it exactly there.
-- Right-click a folder › **Open all in split view** to open a whole environment at once.
+- Right-click a folder › **Open all side by side** to open a whole environment at once.
 
 The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with.
 
 If a connection drops, the terminal reconnects by itself and keeps its scrollback. It keeps trying (1, 2, 5, 10, 30 s) and tries again at once when the PC wakes up, the window gets focus, or the network comes back. After you type `exit`, press **Enter** to reconnect.
 
-## 5. Many terminals: tabs and split view
+## 5. Many terminals: side by side, like windows
 
-![Split view grouped by IP](screenshots/split.png)
+![Terminals side by side, grouped by server](screenshots/split.png)
 
-Every terminal is a tab. Toggle **split view** with the button at the top right or **Ctrl+Shift+D**: all terminals of the current session tab are shown at once, **grouped by server IP** (each server has its own colour), sized to fit the screen.
+Terminals behave like windows on a desktop with Snap. **Each terminal you open places itself:** side by side with the
+others, **grouped by server IP** (each server has its own colour), sized to fit the screen. Nothing to press.
+
+From there, you decide:
+
+| To | Do |
+|---|---|
+| Move a terminal | Drag its **title bar** or its **tab** onto another terminal. Before you let go, an outline shows where it lands: **an edge** gives that half, **a corner** that quarter, **the middle** takes that terminal's place (the one replaced stays open as a tab). |
+| Fill the space a corner left | The empty space offers the other open terminals (*Put a terminal here*) or *Open a saved session…*; its × gives the space back. |
+| Resize | Drag the gap between two terminals; double-click it to even them out. |
+| See one at a time | Double-click a title bar, **Ctrl+Shift+Enter** or **Ctrl+Shift+D**: the terminal is maximized, the tabs switch between terminals. Again to go back to side by side. |
+| Put one away | Right-click its title bar › **Minimize**. It stays open as a tab (in italics); click the tab to bring it back to the same place. |
+| Go back to the automatic arrangement | **Arrange by server** (grid button at the top right, shown once you have moved something) or **Ctrl+Shift+L**. |
+
+Once you move or resize something, that session tab keeps **your** layout: new terminals open beside a terminal on the
+same server (or beside the one you opened them from), never squeezing a terminal smaller than about 45 columns.
 
 **Adding screens is instant:**
 
 | To | Do |
 |---|---|
-| Open another terminal on the same server | **Duplicate** (⧉) on the pane, **+** on the server's group header, or **Ctrl+Shift+T**. It shares the existing connection, so it opens immediately. |
-| Open a different session next to a pane | **+** on the pane (quick open) |
-| Open a session where you want it | Drag it from the sidebar onto a pane (left/right edge = before/after) |
+| Open another terminal on the same server | Right-click the title bar › **Duplicate**, or **Ctrl+Shift+T**. It shares the existing connection, so it opens immediately. |
+| Open a different session next to a terminal | Right-click the title bar › **Open another session here…** (quick open) |
+| Open a session exactly where you want it | Drag it from the session list onto a terminal: the same outline shows where it lands. |
 
-**Arranging by drag and drop:**
-
-![Dragging a pane: the highlighted edge shows where it will go](screenshots/arrange.png)
-
-- Drag a pane by its **title bar** onto another pane; the glowing edge shows where it lands.
-- Drag a **server group header** to move all of that server's panes.
-- Drag **tabs** in the tab bar to reorder them.
-- **Free layout** (grid button at the top, or **Ctrl+Shift+L**) stops grouping by IP so you can mix panes freely.
-- Double-click a title bar (or **Ctrl+Shift+Enter**) to maximize a pane; again to restore.
-- Filter chips (*All · 10.0.0.5 (3) · …*) show only one server's panes.
-
-Pane buttons (visible on hover and on the active pane): duplicate, open another session, VS Code, files, maximize, close. **Ctrl+Tab** / **Alt+Shift+→** move between tabs / panes.
-
-**Side by side, like Windows Snap (tabs view):** drag a **tab**, a pane's title bar or a **saved session** onto the terminal. Before you let go, a translucent outline shows where it will land:
-
-- **an edge** (left, right, top, bottom): that half, next to the terminal that is there;
-- **a corner**: that quarter. The space left over offers the other open terminals ("Put a terminal here"), or *Open a saved session…*; its × gives the space back;
-- **the middle**: it takes that terminal's place.
-
-Drag the gap between two terminals to resize them (double-click it to even them out). Clicking a tab outside the layout shows that terminal alone; clicking a tab inside it brings the layout back. The tabs button in a pane's title bar (or right-click › *Take out of side by side*) sends that terminal back to its tab.
+A title bar shows only the server and the folder, plus × to close. Everything else is on its right-click menu
+(duplicate, open another session, files, tunnels, VS Code, rename, maximize, minimize, reconnect). Drag **tabs** in the
+tab bar to reorder them; **Ctrl+Tab** / **Alt+Shift+→** move between tabs / terminals.
 
 ## 6. The files panel: Files, Sessions, Transfers
 
@@ -154,9 +152,9 @@ The panel on the right has three views, as tabs at its top:
 | **Sessions** | All saved sessions of the current session tab, grouped by folder, with a search box. Click one: if it is open you jump to it and see its files; if not, it connects. |
 | **Transfers** | Uploads and downloads in progress (with cancel) and the recent ones. A badge counts running transfers. |
 
-**One session on screen:** the Files view shows that server, with **‹ Sessions** at the top to go back to the list of saved sessions.
+**One session on screen:** the Files view shows that server (the *Sessions* tab goes back to the list of saved sessions).
 
-**Several sessions on screen (split view):** a row of chips, *Files of web-01 · web-02 · api-01 · db-01*, appears at the top, in the same colours as the panes. Click a chip, or simply click in a pane, and the panel shows that session's files. Each session remembers its own folder.
+**Several sessions on screen (side by side):** a row of chips, *Files of web-01 · web-02 · api-01 · db-01*, appears at the top, in the same colours as the panes. Click a chip, or simply click in a pane, and the panel shows that session's files. Each session remembers its own folder.
 
 ![Several sessions: the chips choose whose files are shown](screenshots/panel-split.png)
 
@@ -175,7 +173,7 @@ Show or hide the panel with **Ctrl+B** or the panel button at the top right. Whe
 | Download to the clipboard | Right-click › *Copy to clipboard* (or **Ctrl+C** in the list), then paste in Explorer/Finder. |
 | Manage | Right-click: rename (F2), delete (Del), new folder, **Copy full path** (file name included; one per line for several), **Copy name**, *cd here in the terminal* |
 
-The bar at the bottom of the Files view always offers **Open in Visual Studio Code**, **cd here** and **Copy path** for the selected folder, or for the folder shown when nothing is selected.
+**Hidden files** (`.cache`, `.config`...) are hidden, like in a file manager. The eye button in the toolbar, or **Ctrl+H** in the list, shows them.
 
 ![The Sessions view](screenshots/panel-sessions.png)
 
@@ -195,9 +193,9 @@ The bar at the bottom of the Files view always offers **Open in Visual Studio Co
 
 ## 9. Open the folder in VS Code
 
-The quickest way: in the **Files** view, select a folder (or just browse to it) and click **Open in Visual Studio Code** at the bottom. The button shows which folder it will open. VS Code starts with **Remote - SSH** on that server, in that folder, ready to edit, run and commit.
+The **</>** button at the top right (or **Ctrl+Shift+E**) opens VS Code with **Remote - SSH** on that server, ready to edit, run and commit: in the folder selected in the Files view, otherwise in the folder you are in.
 
-Other ways: right-click a folder › *Open in Visual Studio Code*; the **</>** button at the top right (opens the folder you are in); **</>** on a pane in split view; or **Ctrl+Shift+E**.
+Other ways: right-click a folder in the Files view, or a terminal's title bar › *Open in Visual Studio Code*.
 
 Needs: VS Code with the *Remote - SSH* extension. VS Code makes its own SSH connection: keys in `~/.ssh` (or your ssh-agent) work without prompts; otherwise VS Code asks for the password. Sessions that use a RickSSH gateway need that gateway in your `~/.ssh/config` for VS Code. If VS Code is installed in an unusual place, set its path in Settings.
 
@@ -232,7 +230,7 @@ Sidebar › **Settings** (**Ctrl+,**). The window has five tabs:
 
 | Tab | What you set |
 |---|---|
-| **Appearance** | The **app theme** (colours of the whole window), terminal colours, font and size (**Ctrl+=** / **Ctrl+-** / **Ctrl+0** to zoom) |
+| **Appearance** | The **app theme** (colours of the whole window), terminal colours, font (picked from the monospace fonts installed on your computer, or your own), size (**Ctrl+=** / **Ctrl+-** / **Ctrl+0** to zoom) and line spacing (*Compact · Normal · Comfortable · Spacious*) |
 | **Terminal** | Cursor, scrollback, GPU or compatibility renderer, copy and paste behaviour, right click |
 | **Behavior** | Reopen sessions at start, show files automatically, session list order, VS Code path |
 | **Shortcuts** | Every keyboard shortcut (click a field, press the new keys) |
@@ -274,9 +272,9 @@ Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder 
 | Next / previous session tab | Ctrl+Shift+PageDown / PageUp |
 | Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V (and smart Ctrl+C / Ctrl+V) |
 | Find in terminal | Ctrl+Shift+F |
-| Split view on/off | Ctrl+Shift+D |
-| Free layout on/off | Ctrl+Shift+L |
-| Maximize / restore pane | Ctrl+Shift+Enter |
+| Side by side / one at a time | Ctrl+Shift+D |
+| Arrange terminals by server | Ctrl+Shift+L |
+| Maximize / side by side | Ctrl+Shift+Enter |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab |
 | Next / previous pane | Alt+Shift+→ / Alt+Shift+← |
 | Duplicate terminal | Ctrl+Shift+T |

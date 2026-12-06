@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEmptySlot, leaf, leaves, prune, removeLeaf, signature, snap, tileViews, zoneAt, zoneRect } from './tiles';
+import { even, fromGroups, insertNear, isEmptySlot, leaf, leafRect, leaves, prune, removeLeaf, signature, snap, tileViews, zoneAt, zoneRect } from './tiles';
 
 describe('snap', () => {
   it('edges put the dragged terminal side by side with the target', () => {
@@ -54,3 +54,35 @@ describe('zones', () => {
     expect(zoneRect('center')).toEqual({ x: 0, y: 0, w: 1, h: 1 });
   });
 });
+
+
+describe('automatic arrangement', () => {
+  it('equal parts', () => {
+    const t = even('row', [leaf('a'), leaf('b'), leaf('c')]);
+    expect(signature(t)).toBe('row(a,row(b,c))');
+    expect(leafRect(t, 'a')!.w).toBeCloseTo(1 / 3);
+    expect(leafRect(t, 'c')!.w).toBeCloseTo(1 / 3);
+  });
+  it('server groups become a snap layout', () => {
+    const t = fromGroups([[{ rows: [['a', 'b']] }, { rows: [['c'], ['d']] }]]);
+    expect(signature(t)).toBe('row(row(a,b),col(c,d))');
+  });
+  it('a new terminal opens beside its sibling, along the longer side', () => {
+    expect(signature(insertNear(leaf('a'), 'b', 'a'))).toBe('row(a,b)'); // wide space: side by side
+    const tall = insertNear(insertNear(leaf('a'), 'b', 'a'), 'c', 'b', 800, 900); // b is 400x900
+    expect(signature(tall)).toBe('row(a,col(b,c))');
+    expect(signature(insertNear(null, 'a', null))).toBe('a');
+  });
+  it('with no sibling, the largest space is split', () => {
+    const t = { t: 'split', dir: 'row', a: leaf('a'), b: leaf('b'), ratio: 0.7 } as const;
+    expect(signature(insertNear(t, 'c', null))).toBe('row(row(a,c),b)');
+  });
+  it('never squeezes a terminal: a space too small to halve is skipped', () => {
+    // a is 400 px wide: halving it would give 200 px; the new terminal goes to the larger b instead.
+    const t = { t: 'split', dir: 'row', a: leaf('a'), b: leaf('b'), ratio: 0.25 } as const;
+    expect(signature(insertNear(t, 'c', [['a']], 1600, 300))).toBe('row(a,row(b,c))');
+    // Tiers: the terminal it was opened from first, then the same server's.
+    expect(signature(insertNear(t, 'c', [['a'], ['b']], 1600, 900))).toBe('row(col(a,c),b)');
+  });
+});
+

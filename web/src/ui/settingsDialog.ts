@@ -11,6 +11,24 @@ import { importMobaXterm } from './sidebar';
 type Tab = 'Appearance' | 'Terminal' | 'Behavior' | 'Shortcuts' | 'Sessions';
 
 /** Settings, in tabs. Appearance changes preview live and are undone on Cancel. */
+
+const FONT_FALLBACK = "Consolas, 'Courier New', monospace";
+const MONO_FONTS = ['Cascadia Mono', 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Fira Code', 'Source Code Pro', 'Ubuntu Mono', 'DejaVu Sans Mono', 'Menlo', 'SF Mono', 'Courier New'];
+const LINE_SPACING: [number, string][] = [[1, 'Compact'], [1.1, 'Normal'], [1.25, 'Comfortable'], [1.4, 'Spacious']];
+
+/** A font is installed when text drawn with it differs from both generic fallbacks. */
+function fontInstalled(name: string): boolean {
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return true;
+  const sample = 'mmmmmmmmmmlli10OoWw@#';
+  return ['monospace', 'serif'].some((base) => {
+    ctx.font = `20px ${base}`;
+    const w0 = ctx.measureText(sample).width;
+    ctx.font = `20px '${name}', ${base}`;
+    return ctx.measureText(sample).width !== w0;
+  });
+}
+
 export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance'): Promise<void> {
   const original = structuredClone(app.settings);
   const s = structuredClone(app.settings);
@@ -211,19 +229,36 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
       } }, icon('plus', 22), h('span', {}, 'New terminal theme'))),
     editingTerm ? termEditor(editingTerm) : null,
     h('h3', {}, 'Terminal font'),
-    field('Font', h('input', { class: 'input', value: s.fontFamily, onInput: (e: Event) => {
-      s.fontFamily = (e.target as HTMLInputElement).value;
-      preview();
-    } })),
+    fontPicker(),
     h('div', { class: 'row2' },
       field('Size', num(s.fontSize, (v) => {
         s.fontSize = v;
         preview();
       }, { min: 8, max: 32 })),
-      field('Line height', num(s.lineHeight, (v) => {
-        s.lineHeight = v;
+      field('Line spacing', select(String(LINE_SPACING.reduce((best, x) => (Math.abs(x[0] - s.lineHeight) < Math.abs(best[0] - s.lineHeight) ? x : best))[0]),
+        LINE_SPACING.map(([v, label]) => [String(v), label] as [string, string]), (v) => {
+          s.lineHeight = Number(v);
+          preview();
+        }))));
+
+  /** Monospace fonts installed on this computer (the first one that is there is used); "Other…" takes a CSS font list. */
+  function fontPicker(): HTMLElement {
+    const installed = MONO_FONTS.filter(fontInstalled);
+    const current = installed.find((f) => s.fontFamily.trim().startsWith(`'${f}'`)) ?? null;
+    const custom = h('input', { class: 'input', value: s.fontFamily, hidden: current !== null, placeholder: "'My Font', monospace", onInput: (e: Event) => {
+      s.fontFamily = (e.target as HTMLInputElement).value;
+      preview();
+    } });
+    const pick = select(current ?? 'other', [...installed.map((f) => [f, f] as [string, string]), ['other', 'Other…']], (v) => {
+      custom.hidden = v !== 'other';
+      if (v !== 'other') {
+        s.fontFamily = `'${v}', ${FONT_FALLBACK}`;
         preview();
-      }, { min: 1, max: 2, step: 0.05 }))));
+      } else custom.focus();
+    });
+    (pick as HTMLSelectElement).style.fontFamily = 'inherit';
+    return h('div', { class: 'field-stack' }, field('Font', pick), custom);
+  }
 
   // ---------------------------------------------------------------- other tabs
 

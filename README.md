@@ -5,12 +5,12 @@
 <p align="center"><b>A fast SSH client for people who run many servers at once.</b><br>
 Windows (x64 · ARM64) · Ubuntu · macOS</p>
 
-![Split view: four terminals grouped by server IP](docs/screenshots/split.png)
+![Four terminals side by side, grouped by server IP](docs/screenshots/split.png)
 
 ## Features
 
 - **Sessions** in folders and top-level tabs (*Work, Home, Local, VPN*). Credentials are stored encrypted by the OS, so a double-click connects.
-- **Split view** grouped automatically by server IP. Arrange panes, groups and tabs by drag and drop.
+- **Terminals side by side like windows**, grouped automatically by server IP. Move them anywhere with Snap-style drag and drop.
 - **Files** panel that follows your `cd`. Drop files on a terminal, or press **Ctrl+V**, to upload into the current folder.
 - **Multi-execution**, tunnels (-L, -R, -D), X11 forwarding, jump hosts.
 - **Open in VS Code** (Remote-SSH) on the selected server and folder.

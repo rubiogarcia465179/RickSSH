@@ -97,9 +97,11 @@ let toastHost: HTMLElement | null = null;
 
 export function toast(text: string, level: 'info' | 'error' | 'success' = 'info', ms = level === 'error' ? 6000 : 2500): void {
   toastHost ??= document.body.appendChild(h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }));
-  // Never bury the terminals: at most three, newest wins; the same message is not repeated.
-  for (const old of [...toastHost.children].filter((c) => c.textContent === text)) old.remove();
-  while (toastHost.children.length >= 3) toastHost.firstElementChild!.remove();
+  // One message at a time, in the corner: the newest replaces the last (an error stays until
+  // something more important arrives: it is not replaced by plain information).
+  const current = toastHost.lastElementChild;
+  if (current?.classList.contains('error') && level !== 'error' && !current.classList.contains('out')) return void setTimeout(() => toast(text, level, ms), 600);
+  toastHost.replaceChildren();
   const t = h('div', { class: 'toast ' + level, onClick: () => t.remove() }, text);
   toastHost.append(t);
   setTimeout(() => t.classList.add('out'), ms);

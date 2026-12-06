@@ -30,9 +30,8 @@ export interface Settings {
   smartCopyPaste: boolean;
   rightClick: 'menu' | 'paste';
   renderer: 'webgl' | 'dom';
+  /** 'split': terminals side by side, arranged like windows with Snap; 'tabs': one at a time. */
   viewMode: 'tabs' | 'split';
-  /** Split view: group panes by server IP, or arrange them freely. */
-  splitLayout: 'ip' | 'free';
   /** Optional path to the VS Code executable when it is not found automatically. */
   codePath: string;
   /** Selected session tab id; null = "All". */
@@ -41,6 +40,8 @@ export interface Settings {
   autoOpenFiles: boolean;
   /** Where the file explorer goes: on the left in place of the session list (like MobaXterm), or on the right. */
   filesSide: 'left' | 'right';
+  /** Show dot files (.cache, .config...) in the file explorer. */
+  showHidden: boolean;
   restoreSessions: boolean;
   /** 2: files panel on Ctrl+B, and sessions not reopened at startup unless turned on again. */
   version: number;
@@ -69,14 +70,14 @@ export const DEFAULT_SETTINGS: Settings = {
   smartCopyPaste: true,
   rightClick: 'menu',
   renderer: 'webgl',
-  viewMode: 'tabs',
-  splitLayout: 'ip',
+  viewMode: 'split',
   codePath: '',
   activeSpace: null,
   autoOpenFiles: true,
   filesSide: 'left',
+  showHidden: false,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
-  version: 4,
+  version: 5,
   openProfiles: [],
   sidebarWidth: 260,
   sftpWidth: 380,
@@ -113,6 +114,11 @@ export function parseSettings(json: string | null): Settings {
       settings.background = '';
       settings.foreground = '';
       settings.version = 4;
+    }
+    if ((raw.version ?? 1) < 5) {
+      // Terminals now arrange themselves side by side (grouped by server, Snap style) by default.
+      settings.viewMode = 'split';
+      settings.version = 5;
     }
     return settings;
   } catch {

@@ -136,7 +136,7 @@ export class Sidebar {
         this.app.setSpace(s.id);
         void this.app.newSession();
       } },
-      { label: 'Open all in split view', action: () => void this.app.openSpace(s.id) },
+      { label: 'Open all side by side', action: () => void this.app.openSpace(s.id) },
       { separator: true, label: '' },
       { label: 'Rename tab...', action: async () => {
         const name = await promptDialog('Rename tab', 'Tab name', s.name);
@@ -231,7 +231,7 @@ export class Sidebar {
       onContextmenu: (e: MouseEvent) => {
         e.preventDefault();
         contextMenu(e.clientX, e.clientY, [
-          { label: 'Open all in split view', disabled: count === 0 && !this.app.doc.folders.some((x) => x.parentId === f.id), action: () => void this.app.openFolder(f.id) },
+          { label: 'Open all side by side', disabled: count === 0 && !this.app.doc.folders.some((x) => x.parentId === f.id), action: () => void this.app.openFolder(f.id) },
           { separator: true, label: '' },
           { label: 'New session here', action: () => void this.app.newSession(f.id) },
           { label: 'New subfolder', action: () => void this.newFolder(f.id) },

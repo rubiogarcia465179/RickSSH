@@ -6,7 +6,8 @@ describe('settings from older versions', () => {
     const s = parseSettings(JSON.stringify({ restoreSessions: true, shortcuts: { toggleSftp: 'Ctrl+Shift+S' } }));
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
+    expect(s.viewMode).toBe('split'); // side by side (Snap style) is the default now
   });
 
   it('keeps a shortcut the user chose', () => {

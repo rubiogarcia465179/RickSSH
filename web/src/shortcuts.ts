@@ -33,7 +33,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   copy: 'Copy selection',
   paste: 'Paste (text or files)',
   find: 'Find in terminal',
-  toggleSplit: 'Toggle split view',
+  toggleSplit: 'Side by side / one at a time',
   toggleSftp: 'Show / hide the files panel (right)',
   toggleMultiExec: 'Toggle multi-execution',
   closeTab: 'Close tab',
@@ -43,7 +43,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   prevTab: 'Previous tab',
   nextPane: 'Next pane',
   prevPane: 'Previous pane',
-  maximizePane: 'Maximize / restore pane',
+  maximizePane: 'Maximize / side by side',
   zoomIn: 'Font bigger',
   zoomOut: 'Font smaller',
   zoomReset: 'Font reset',
@@ -54,7 +54,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   prevSpace: 'Previous session tab',
   quickOpen: 'Quick open a session (new pane)',
   openVsCode: 'Open current folder in VS Code',
-  toggleFreeLayout: 'Split view: group by IP / free layout',
+  toggleFreeLayout: 'Arrange terminals by server',
 };
 
 export const DEFAULT_SHORTCUTS: Record<ActionId, string> = {
