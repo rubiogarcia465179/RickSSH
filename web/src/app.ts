@@ -108,7 +108,7 @@ export class App {
     this.multi = new MultiExecBar(this);
     this.empty = h('div', { class: 'empty' },
       h('div', { class: 'empty-card' },
-        h('h1', {}, 'RickSSH'),
+        h('h1', {}, 'No open connections'),
         h('p', {}, 'Double-click a saved session to connect, or create one.'),
         h('button', { class: 'btn primary', onClick: () => void this.newSession() }, 'New session'),
         h('p', { class: 'hint' }, 'Tip: right-click a folder and choose "Open all side by side".')));
@@ -1049,7 +1049,7 @@ export class App {
     if (shown.length === 0) {
       signature = 'empty:' + (this.settings.activeSpace ?? '');
       const spaceName = this.doc.spaces.find((s) => s.id === this.settings.activeSpace)?.name;
-      build = emptyCard(spaceName ? `No open connections in "${spaceName}". Double-click a session to connect.` : 'Double-click a saved session to connect, or create one.');
+      build = emptyCard(spaceName ? `In "${spaceName}": double-click a saved session to connect.` : 'Double-click a saved session to connect, or create one.');
     } else if (this.viewMode === 'split' && !tree) {
       signature = 'minimized:' + this.tileKey;
       build = emptyCard('Every terminal is minimized. Click a tab to bring it back.');

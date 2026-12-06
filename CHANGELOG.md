@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **The name once:** "RickSSH" is in the window's title bar only; the session list starts with its buttons, and the
+  empty workspace says *No open connections*.
 - **The server's CPU, RAM and disk in the status bar** (Linux servers), like MobaXterm's footer: *CPU 12%  RAM 41%
   Disk 66%*, yellow from 75 % and red from 90 %; the tooltip gives cores, load and sizes. Read every 5 s from `/proc`
   and `df` on a separate channel of the same connection, only for the terminal you are looking at and only while the

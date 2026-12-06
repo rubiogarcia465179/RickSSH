@@ -50,7 +50,7 @@ export class Sidebar {
     });
     this.el = h('aside', { class: 'sidebar' },
       h('div', { class: 'sidebar-header' },
-        h('span', { class: 'brand' }, 'RickSSH'),
+        // The name is in the window's title bar already; here only the actions.
         h('span', { class: 'spacer' }),
         iconButton('plus', 'New session', () => void app.newSession()),
         iconButton('folderPlus', 'New folder', () => void this.newFolder(null)),

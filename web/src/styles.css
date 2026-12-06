@@ -67,7 +67,6 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 /* ---------- sidebar */
 .sidebar { display: flex; flex-direction: column; background: var(--bg-1); min-width: 0; }
 .sidebar-header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 12px; }
-.brand { font-weight: 700; letter-spacing: 0.3px; color: var(--accent); }
 .sidebar-search { display: flex; align-items: center; gap: 6px; margin: 4px 8px 6px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
 .sidebar-search .input { border: 0; padding: 6px 0; background: transparent; }
 .tree { flex: 1; overflow: auto; padding: 2px 4px 12px; }
