@@ -128,6 +128,54 @@ public sealed class SessionManager : IDisposable
         }
     }
 
+    /// <summary>
+    /// Starts connecting as soon as you open a session, while the UI is still building the
+    /// terminal (about 80 ms saved). The terminal that follows shares this connection; it is held
+    /// a few seconds for it and closes on its own if no terminal comes.
+    /// </summary>
+    public void Prewarm(string profileId)
+    {
+        var profile = _store.Get(profileId);
+        if (profile is null || profile.Advanced.AlwaysNewConnection)
+        {
+            return;
+        }
+
+        Pooled pooled;
+        lock (_gate)
+        {
+            if (_pool.TryGetValue(profile.Id, out var existing) && !existing.Connection.IsFaulted && !existing.Connection.IsCanceled
+                && !(existing.Connection.IsCompletedSuccessfully && !existing.Connection.Result.IsConnected))
+            {
+                return; // already connected or connecting
+            }
+
+            pooled = new Pooled { Connection = ConnectAndSetUpAsync(profile, profile.Id), Refs = 1 };
+            _pool[profile.Id] = pooled;
+        }
+
+        _ = HoldAsync();
+
+        async Task HoldAsync()
+        {
+            try
+            {
+                await pooled.Connection.ConfigureAwait(false);
+                await Task.Delay(PrewarmHold).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The terminal that asked gets the same error from the shared task.
+            }
+            finally
+            {
+                Release(profile.Id);
+            }
+        }
+    }
+
+    internal static TimeSpan PrewarmHold { get; set; } = TimeSpan.FromSeconds(10);
+
     private async Task<(string Key, SshConnection Conn)> AcquireAsync(SessionProfile profile, bool fresh, CancellationToken ct)
     {
         var key = fresh ? profile.Id + "#" + Ids.New() : profile.Id;

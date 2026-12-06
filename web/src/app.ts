@@ -244,6 +244,8 @@ export class App {
   async open(profileId: string, forceNew = false, reveal = true): Promise<TermView | null> {
     const profile = this.profileById(profileId);
     if (!profile) return null;
+    // Start connecting now; building the terminal below takes a moment and the connection is shared.
+    if (!forceNew && !this.views.some((v) => v.profile.id === profileId && v.state !== 'closed')) void rpc('conn.prewarm', { profileId }).catch(() => {});
     const space = this.settings.activeSpace;
     if (reveal && space !== null && profile.spaceId !== space) this.setSpace(null);
     const view = new TermView(profile, this.settings, this.hooks);
@@ -331,6 +333,7 @@ export class App {
     const instant = !forceNew && this.views.some((x) => x !== view && x.profile.id === p.id && x.state === 'open');
     if (!instant) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
     try {
+      performance.mark('rickssh:term.open');
       const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });
       if (!this.views.includes(view)) {
         void rpc('term.close', { id: info.id });

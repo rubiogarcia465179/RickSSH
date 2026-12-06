@@ -3,6 +3,12 @@
 
 ## Unreleased
 
+- **Faster:** the first connection starts while the terminal is still being built (310 → 220 ms to a local server),
+  and Edge's engine starts in parallel with the window (start-up ≈ 0.52 s). `tests/e2e/perf.sh` measures both.
+- **Easier to read:** secondary (grey) text meets WCAG AA (4.5:1) in every theme, even on hover and selected rows;
+  the status bar labels, minimized and closed tabs are no longer faded further; 10 px labels are 11 px.
+- **Plain error messages:** "The server refused the connection: is SSH running on that port?", "The server does not
+  answer…", "Unknown host name…", "Wrong user name or password" instead of the system's text.
 - **Design pass (said no to more):**
   - **No Transfers tab:** uploads and downloads show at the bottom of Files while they run; a failed one stays until
     dismissed. The Files tab and the status bar count running transfers.

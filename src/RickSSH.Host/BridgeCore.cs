@@ -331,6 +331,13 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 return await InstallPublicKeyAsync(Term(p));
 
             // -------- terminals
+            case "conn.prewarm":
+            {
+                var id = Str(p, "profileId");
+                _ = Task.Run(() => _sessions.Prewarm(id));
+                return null;
+            }
+
             case "term.open":
                 var profileId = Str(p, "profileId");
                 var cols = p.GetProperty("cols").GetInt32();
@@ -771,13 +778,26 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private static List<string> StrList(JsonElement p, string name) =>
         p.GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToList();
 
-    private static string Friendly(Exception ex) => ex switch
+    /// <summary>What went wrong in words a person can act on, instead of the system's message.</summary>
+    internal static string Friendly(Exception ex) => ex switch
     {
         Renci.SshNet.Common.SshAuthenticationException when ex.Message.EndsWith("(publickey).", StringComparison.Ordinal) =>
             "Authentication failed: this server accepts only SSH keys, and no key was accepted. Choose the private key in Edit session › Authentication.",
+        Renci.SshNet.Common.SshAuthenticationException when ex.Message.Contains("password", StringComparison.OrdinalIgnoreCase) =>
+            "Wrong user name or password",
         Renci.SshNet.Common.SshAuthenticationException => "Authentication failed: " + ex.Message,
+        Renci.SshNet.Common.SshOperationTimeoutException => "The server took too long to answer. Check the network or VPN",
         Renci.SshNet.Common.SshConnectionException => "Connection failed: " + ex.Message,
-        System.Net.Sockets.SocketException => "Network error: " + ex.Message,
+        System.Net.Sockets.SocketException se => se.SocketErrorCode switch
+        {
+            System.Net.Sockets.SocketError.ConnectionRefused => "The server refused the connection: is SSH running on that port?",
+            System.Net.Sockets.SocketError.TimedOut or System.Net.Sockets.SocketError.HostUnreachable or System.Net.Sockets.SocketError.NetworkUnreachable or System.Net.Sockets.SocketError.HostDown =>
+                "The server does not answer. Check the address, your network or VPN",
+            System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.NoData or System.Net.Sockets.SocketError.TryAgain =>
+                "Unknown host name. Check the spelling, or your DNS or VPN",
+            System.Net.Sockets.SocketError.ConnectionReset or System.Net.Sockets.SocketError.ConnectionAborted => "The server closed the connection",
+            _ => "Network error: " + ex.Message,
+        },
         AggregateException { InnerException: { } inner } => Friendly(inner),
         _ => ex.Message,
     };

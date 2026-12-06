@@ -19,12 +19,12 @@ export interface AppTheme {
 }
 
 export const APP_THEMES: AppTheme[] = [
-  { name: 'Midnight', bg: '#0f1115', bg1: '#151821', bg2: '#1b1f2a', bg3: '#242a38', line: '#2a3040', text: '#d8dee9', muted: '#8a93a6', accent: '#40c4a0' },
-  { name: 'Ocean', bg: '#0b1622', bg1: '#0f1d2c', bg2: '#142638', bg3: '#1c3248', line: '#22405a', text: '#d6e4f0', muted: '#7f97ad', accent: '#4aa8ff' },
-  { name: 'Forest', bg: '#0e1410', bg1: '#131b16', bg2: '#18231c', bg3: '#213026', line: '#28392d', text: '#dce8dc', muted: '#86a08b', accent: '#7bc96f' },
-  { name: 'Sunset', bg: '#17111a', bg1: '#1e1622', bg2: '#271c2c', bg3: '#33243a', line: '#3d2c45', text: '#f0e1e6', muted: '#a88f9f', accent: '#ff8a5c' },
-  { name: 'Graphite', bg: '#141414', bg1: '#1b1b1b', bg2: '#232323', bg3: '#2e2e2e', line: '#363636', text: '#e6e6e6', muted: '#9a9a9a', accent: '#e0b04a' },
-  { name: 'Daylight', bg: '#ffffff', bg1: '#f4f5f7', bg2: '#eaedf1', bg3: '#dfe4ea', line: '#d0d6de', text: '#1f2430', muted: '#5c6779', accent: '#0f8f74' },
+  { name: 'Midnight', bg: '#0f1115', bg1: '#151821', bg2: '#1b1f2a', bg3: '#242a38', line: '#2a3040', text: '#d8dee9', muted: '#959eaf', accent: '#40c4a0' },
+  { name: 'Ocean', bg: '#0b1622', bg1: '#0f1d2c', bg2: '#142638', bg3: '#1c3248', line: '#22405a', text: '#d6e4f0', muted: '#90a6ba', accent: '#4aa8ff' },
+  { name: 'Forest', bg: '#0e1410', bg1: '#131b16', bg2: '#18231c', bg3: '#213026', line: '#28392d', text: '#dce8dc', muted: '#8da691', accent: '#7bc96f' },
+  { name: 'Sunset', bg: '#17111a', bg1: '#1e1622', bg2: '#271c2c', bg3: '#33243a', line: '#3d2c45', text: '#f0e1e6', muted: '#ae96a5', accent: '#ff8a5c' },
+  { name: 'Graphite', bg: '#141414', bg1: '#1b1b1b', bg2: '#232323', bg3: '#2e2e2e', line: '#363636', text: '#e6e6e6', muted: '#a2a2a2', accent: '#e0b04a' },
+  { name: 'Daylight', bg: '#ffffff', bg1: '#f4f5f7', bg2: '#eaedf1', bg3: '#dfe4ea', line: '#d0d6de', text: '#1f2430', muted: '#525c6d', accent: '#0f8f74' },
 ];
 
 export const THEME_FIELDS: [keyof Omit<AppTheme, 'name'>, string][] = [

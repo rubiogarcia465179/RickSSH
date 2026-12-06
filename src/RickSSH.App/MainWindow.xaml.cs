@@ -16,29 +16,40 @@ public partial class MainWindow : Window
     private const string Origin = "https://rickssh.local/";
     private readonly AppPaths _paths = AppPaths.Default();
     private readonly Task<AppServices> _services;
+    private readonly Task<CoreWebView2Environment> _webEnv;
     private BridgeCore? _bridge;
 
     public MainWindow()
     {
         // Load sessions, vault and known hosts while WebView2 starts: both take tens of ms.
         _services = Task.Run(() => AppServices.Load(_paths, new DpapiProtector()));
-        InitializeComponent();
-        WindowStateStore.Restore(this, _paths.WindowState);
-        SourceInitialized += (_, _) => NativeMethods.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
-        Loaded += async (_, _) => await StartAsync();
-        Closing += OnClosing;
-    }
-
-    private async Task StartAsync()
-    {
-        var options = new CoreWebView2EnvironmentOptions
+        // Start Edge's browser process now, in parallel with WPF building and showing the window.
+        _webEnv = CoreWebView2Environment.CreateAsync(null, _paths.WebViewData, new CoreWebView2EnvironmentOptions
         {
             // The UI is local files only; no need for Edge's extras.
             // Keep terminals rendering at full speed even when the window is behind others.
             AdditionalBrowserArguments = "--disable-features=msSmartScreenProtection,msWebOOUI,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-renderer-backgrounding",
-        };
-        var env = await CoreWebView2Environment.CreateAsync(null, _paths.WebViewData, options);
+        });
+        InitializeComponent();
+        WindowStateStore.Restore(this, _paths.WindowState);
+        SourceInitialized += (_, _) => NativeMethods.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
+        // The WebView2 control can attach as soon as the window has a handle, before Loaded.
+        SourceInitialized += (_, _) => _webReady = AttachWebViewAsync();
+        Loaded += async (_, _) => await StartAsync();
+        Closing += OnClosing;
+    }
+
+    private Task? _webReady;
+
+    private async Task AttachWebViewAsync()
+    {
+        var env = await _webEnv;
         await Web.EnsureCoreWebView2Async(env);
+    }
+
+    private async Task StartAsync()
+    {
+        await (_webReady ??= AttachWebViewAsync());
         var core = Web.CoreWebView2;
 
         var s = core.Settings;

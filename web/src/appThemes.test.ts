@@ -6,7 +6,8 @@ describe('app themes', () => {
     expect(APP_THEMES.length).toBeGreaterThanOrEqual(5);
     for (const t of APP_THEMES) {
       expect(contrast(t.text, t.bg), `${t.name} text`).toBeGreaterThanOrEqual(7);
-      expect(contrast(t.muted, t.bg1), `${t.name} secondary text`).toBeGreaterThanOrEqual(3.5);
+      // Secondary text stays readable (WCAG AA, 4.5:1) even on hover and selected rows.
+      for (const surface of [t.bg, t.bg1, t.bg2, t.bg3]) expect(contrast(t.muted, surface), `${t.name} secondary text`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t.accent, t.bg), `${t.name} accent`).toBeGreaterThanOrEqual(3);
     }
   });
