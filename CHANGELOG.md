@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **Session list in the style of the old Sessions panel** (owner's choice): group headings (folder paths, and tabs
+  in All), bold names with `user@host`, and a one-click **connect** / **open**. Right-click menus, drag and drop,
+  tabs, search and "my own order" work as before.
 - **"New SSH session" button:** the small "+" in the tab bar is now a green, labelled button that stays in view
   however many tabs are open. It opens a panel titled "New SSH session": type user@host (Enter connects), pick a
   saved session, or "Create a saved session…" for the full editor (name, folder, key, tunnels).

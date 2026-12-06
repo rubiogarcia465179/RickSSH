@@ -156,7 +156,7 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 
 | Tab | What it shows |
 |---|---|
-| **Sessions** | Your saved sessions (the session list). |
+| **Sessions** | Your saved sessions, grouped under headings: each folder (with its path, e.g. WORK · PRODUCTION) and, in **All**, the sessions outside folders by tab (HOME, WORK…). Each row shows the name, `user@host`, and **connect** (or **open** when it's running): one click. Double-click also connects; right-click for everything else. |
 | **Files** (when a session is open) | The files of the selected terminal's server, **following your `cd`** (untick *Follow* to browse freely). The coloured dot at the start of the path is that server's colour; click another terminal to see its files. Each terminal remembers its own folder. |
 
 **Uploads and downloads** show at the bottom of Files while they run (with cancel); a failed one stays until you dismiss it. The Files tab counts running transfers, and so does the status bar (click it to see them).

@@ -180,19 +180,46 @@ export class Sidebar {
     const hasMatch = (folderId: string): boolean =>
       sessions.some((s) => s.folderId === folderId && matches(s)) || folders.some((f) => f.parentId === folderId && hasMatch(f.id));
 
-    const renderLevel = (parentId: string | null, depth: number) => {
+    // Owner (2026-12-06): the list reads like the old Sessions panel. Every folder is a group heading with its
+    // full path ("PRODUCTION / DATABASES"), sessions sit under it without indentation, and sessions outside any
+    // folder are grouped by tab in "All" (HOME, WORK…) or under "Top level". A–Z sorts the groups by heading;
+    // "my own order" keeps the folders in the order you dragged them.
+    const spaceName = (id: string | null | undefined) => (space === null && id ? this.app.doc.spaces.find((x) => x.id === id)?.name ?? '' : '');
+    type Block = { key: string; items: Item[]; rows: HTMLElement[] };
+    const blocks: Block[] = [];
+    const walk = (parentId: string | null, prefix: string) => {
       for (const f of folders.filter((x) => (x.parentId ?? null) === parentId && inSpace(x)).sort(byName)) {
         if (this.filter && !hasMatch(f.id)) continue;
-        this.order.push({ type: 'folder', id: f.id });
-        this.tree.append(this.folderRow(f, depth));
-        if (f.expanded || this.filter) renderLevel(f.id, depth + 1);
-      }
-      for (const s of sessions.filter((x) => (x.folderId ?? null) === parentId && matches(x)).sort(byName)) {
-        this.order.push({ type: 'session', id: s.id });
-        this.tree.append(this.sessionRow(s, depth));
+        const groupSpace = spaceName(f.spaceId);
+        const block: Block = { key: [groupSpace, prefix + f.name].filter(Boolean).join(' · '), items: [{ type: 'folder', id: f.id }], rows: [] };
+        block.rows.push(this.folderRow(f, (groupSpace ? groupSpace + ' · ' : '') + prefix));
+        const open = f.expanded || !!this.filter;
+        if (open) for (const s of sessions.filter((x) => x.folderId === f.id && matches(x)).sort(byName)) {
+          block.items.push({ type: 'session', id: s.id });
+          block.rows.push(this.sessionRow(s, groupSpace));
+        }
+        blocks.push(block);
+        if (open) walk(f.id, prefix + f.name + ' / ');
       }
     };
-    renderLevel(null, 0);
+    walk(null, '');
+    const topLevel = new Map<string, Profile[]>();
+    for (const s of sessions.filter((x) => !x.folderId && matches(x)).sort(byName)) {
+      const k = spaceName(s.spaceId);
+      (topLevel.get(k) ?? topLevel.set(k, []).get(k)!).push(s);
+    }
+    const headed = blocks.length > 0 || topLevel.size > 1 || [...topLevel.keys()].some(Boolean);
+    const topBlocks: Block[] = [...topLevel].map(([k, list]) => ({
+      key: k || 'Top level',
+      items: list.map((s) => ({ type: 'session', id: s.id }) as Item),
+      rows: [...(headed ? [h('div', { class: 'tree-group', role: 'presentation' }, k || 'Top level')] : []), ...list.map((s) => this.sessionRow(s, k))],
+    }));
+    const all = manual ? [...blocks, ...topBlocks.sort((a, b) => a.key.localeCompare(b.key))]
+      : [...blocks, ...topBlocks].sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }));
+    for (const b of all) {
+      this.order.push(...b.items);
+      this.tree.append(...b.rows);
+    }
     // Rows that left the view (other tab, search) are no longer selected.
     const visible = new Set(this.order.map(keyOf));
     for (const k of [...this.selected]) if (!visible.has(k)) this.selected.delete(k);
@@ -207,18 +234,18 @@ export class Sidebar {
     }
   }
 
-  private folderRow(f: Folder, depth: number): HTMLElement {
+  /** A folder is a group heading; <paramref name="path"/> is what comes before its name ("Work · Production / "). */
+  private folderRow(f: Folder, path: string): HTMLElement {
     const item: Item = { type: 'folder', id: f.id };
     const count = this.app.doc.sessions.filter((s) => s.folderId === f.id).length;
     const toggle = () => void rpc('folders.expand', { id: f.id, expanded: !f.expanded });
     const row = h('div', {
-      class: 'row folder' + (this.selected.has(keyOf(item)) ? ' selected' : ''),
+      class: 'row folder group-head' + (this.selected.has(keyOf(item)) ? ' selected' : ''),
       role: 'treeitem',
       'aria-expanded': String(f.expanded),
       'aria-selected': String(this.selected.has(keyOf(item))),
       tabindex: '0',
       draggable: 'true',
-      style: { paddingLeft: 8 + depth * 14 + 'px' },
       onClick: (e: MouseEvent) => {
         if (!this.select(item, e)) toggle();
       },
@@ -247,7 +274,7 @@ export class Sidebar {
         e.stopPropagation();
         toggle();
       } }, icon(f.expanded ? 'chevronDown' : 'chevronRight', 12)),
-      icon('folder', 15),
+      path ? h('span', { class: 'row-path' }, path) : null,
       h('span', { class: 'row-name' }, f.name),
       count ? h('span', { class: 'row-count' }, String(count)) : null);
     this.makeDraggable(row, item);
@@ -255,11 +282,13 @@ export class Sidebar {
     return row;
   }
 
-  private sessionRow(s: Profile, depth: number): HTMLElement {
+  /** <paramref name="groupSpace"/>: the tab its heading names, so the row only tags a different one. */
+  private sessionRow(s: Profile, groupSpace: string): HTMLElement {
     const item: Item = { type: 'session', id: s.id };
     const live = this.app.views.filter((v) => v.profile.id === s.id);
     const state = live.some((v) => v.state === 'open') ? 'open' : live.length ? 'connecting' : '';
-    const spaceName = this.space === null && s.spaceId ? this.app.doc.spaces.find((x) => x.id === s.spaceId)?.name : null;
+    const ownSpace = this.space === null && s.spaceId ? this.app.doc.spaces.find((x) => x.id === s.spaceId)?.name : null;
+    const spaceName = ownSpace && ownSpace !== groupSpace ? ownSpace : null;
     const row = h('div', {
       class: `row session ${state}` + (this.selected.has(keyOf(item)) ? ' selected' : ''),
       role: 'treeitem',
@@ -267,8 +296,7 @@ export class Sidebar {
       tabindex: '0',
       draggable: 'true',
       'data-id': s.id,
-      title: `${s.username ? s.username + '@' : ''}${s.host}:${s.port}${spaceName ? `  [${spaceName}]` : ''}${s.notes ? '\n' + s.notes : ''}${s.hasSavedPassword || s.hasVaultKey || s.privateKeyPath ? '\nCredentials saved: connects without prompting' : ''}\nDouble-click to connect`,
-      style: { paddingLeft: 49 + depth * 14 + 'px' },
+      title: `${s.username ? s.username + '@' : ''}${s.host}:${s.port}${ownSpace ? `  [${ownSpace}]` : ''}${s.notes ? '\n' + s.notes : ''}${s.hasSavedPassword || s.hasVaultKey || s.privateKeyPath ? '\nCredentials saved: connects without prompting' : ''}\nDouble-click to connect`,
       onClick: (e: MouseEvent) => this.select(item, e),
       onDblclick: () => void this.app.open(s.id),
       onKeydown: (e: KeyboardEvent) => {
@@ -301,9 +329,20 @@ export class Sidebar {
       },
     },
       h('span', { class: 'live-dot' }),
+      icon('server', 14),
       h('span', { class: 'row-name' }, s.name),
       spaceName ? h('span', { class: 'row-space' }, spaceName) : null,
-      h('span', { class: 'row-sub' }, s.host));
+      h('span', { class: 'row-sub' }, `${s.username ? s.username + '@' : ''}${s.host}`),
+      h('button', {
+        class: 'row-action',
+        tabindex: '-1',
+        title: live.length ? 'Show this session' : 'Connect',
+        onClick: (e: MouseEvent) => {
+          e.stopPropagation();
+          void this.app.focusOrOpen(s.id);
+        },
+        onDblclick: (e: MouseEvent) => e.stopPropagation(),
+      }, state === 'open' ? (live.length > 1 ? `${live.length} open` : 'open') : state === 'connecting' ? 'connecting' : 'connect'));
     this.makeDraggable(row, item);
     this.acceptDrops(row, item, s.folderId ?? null, s.spaceId ?? null);
     return row;
