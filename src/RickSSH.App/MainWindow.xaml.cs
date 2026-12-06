@@ -22,7 +22,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         // Load sessions, vault and known hosts while WebView2 starts: both take tens of ms.
-        _services = Task.Run(() => AppServices.Load(_paths, new DpapiProtector()));
+        _services = Task.Run(() =>
+        {
+            var services = AppServices.Load(_paths, new DpapiProtector());
+            BridgeCore.WarmUp(services);
+            return services;
+        });
         // Start Edge's browser process now, in parallel with WPF building and showing the window.
         _webEnv = CoreWebView2Environment.CreateAsync(null, _paths.WebViewData, new CoreWebView2EnvironmentOptions
         {

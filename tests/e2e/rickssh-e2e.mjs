@@ -273,6 +273,15 @@ await check('snap: a saved session dropped on the bottom edge opens below', asyn
   const before = await js(`rickssh.views.length`);
   await js(`(() => { const dst = document.querySelector('.tiles .pane.active'); const dt = new DataTransfer(); dt.setData('application/x-rickssh', JSON.stringify([{ type: 'session', id: 'web2' }])); const r = dst.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.bottom - 8 }; dst.dispatchEvent(new DragEvent('dragover', o)); dst.dispatchEvent(new DragEvent('drop', o)); })()`);
   await until(`rickssh.views.length === ${before + 1} && rickssh.active.profile.id === 'web2' && rickssh.panesOnScreen().includes(rickssh.active)`, 4000, 'web-02 tiled'); await sleep(300); await shot('snap-session'); return tilePanes(); });
+await check('a terminal hidden a while gives back its GPU renderer, and gets it again when shown', async () => {
+  // 30 s in real use; 300 ms here (TermView.parkRelease, reached through an instance's class).
+  await js(`rickssh.views[0].constructor.parkRelease = 300; rickssh.setSpace(null); rickssh.setViewMode('split'); rickssh.arrangeByServer()`); await sleep(400);
+  await js(`rickssh.setViewMode('tabs')`); await sleep(900);
+  const k = await js(`rickssh.views.find(v => !rickssh.panesOnScreen().includes(v) && !v.gpu && v.state === 'open')?.key ?? null`); await js(`rickssh.views[0].constructor.parkRelease = 30000`);
+  if (!k) throw new Error('no hidden terminal released its GPU renderer: ' + await js(`JSON.stringify(rickssh.views.map(v => [v.key, v.gpu, rickssh.panesOnScreen().includes(v)]))`));
+  await js(`rickssh.setActive(rickssh.views.find(v => v.key === '${k}'), true)`); await sleep(400);
+  const r = await js(`(() => { const v = rickssh.views.find(v => v.key === '${k}'); return { gpu: v.gpu, canvas: !!v.frame.querySelector('canvas'), onScreen: rickssh.panesOnScreen().includes(v) }; })()`);
+  if (!r.gpu || !r.canvas || !r.onScreen) throw new Error(JSON.stringify(r)); return `released while hidden; back on GPU when shown (${await js('rickssh.views.filter(v => v.gpu).length')} of ${await js('rickssh.views.length')} on GPU)`; });
 await check('no JavaScript errors', async () => { if (errors.length) throw new Error(errors.join(' | ')); return 'clean'; });
 log(`\n${results.length - fails}/${results.length} passed`);
 fs.writeFileSync(`${shotDir}/results.json`, JSON.stringify(results, null, 1));

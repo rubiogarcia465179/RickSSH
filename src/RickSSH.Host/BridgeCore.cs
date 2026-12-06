@@ -73,6 +73,18 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     // ---------------------------------------------------------------- messages from the UI
 
     /// <summary>
+    /// Builds the JSON serializer's metadata for the first answers (sessions, settings) ahead of
+    /// time, on a background thread while Edge starts, instead of during the UI's first call.
+    /// </summary>
+    public static void WarmUp(AppServices services)
+    {
+        using var doc = JsonDocument.Parse("{\"op\":\"rpc\",\"id\":1,\"method\":\"app.init\",\"params\":{}}");
+        _ = doc.RootElement.Clone().GetProperty("params");
+        _ = JsonSerializer.Serialize(new { op = "rpcResult", id = 1, ok = true, result = new { os = "", doc = services.Profiles.Snapshot(), settings = (string?)null, version = "" } }, Json);
+        _ = JsonSerializer.Serialize(new { op = "rpcResult", id = 2, ok = true, result = (object)new TerminalInfo("", "", "", "", "", "", "", "", "", false, false) }, Json);
+    }
+
+    /// <summary>
     /// Entry point for every message from the UI (called on the UI thread).
     /// <paramref name="droppedPaths"/> carries real file paths when the host can provide them
     /// (WebView2 on Windows).

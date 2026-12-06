@@ -4,6 +4,7 @@ import { App, type InitData } from './app';
 import { rpc } from './bridge';
 
 async function boot(): Promise<void> {
+  performance.mark('rickssh:start');
   const root = document.getElementById('app')!;
   try {
     const init = await rpc<InitData>('app.init');

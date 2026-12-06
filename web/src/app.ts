@@ -1105,7 +1105,11 @@ export class App {
         const hadFocus = this.views.find((v) => v.frame.contains(document.activeElement));
         const next = build();
         // Park every frame that is not part of the new arrangement.
-        for (const v of this.views) if (!next.contains(v.frame)) this.parking.append(v.frame);
+        for (const v of this.views) {
+          const parked = !next.contains(v.frame);
+          if (parked) this.parking.append(v.frame);
+          v.setParked(parked);
+        }
         this.stage.replaceChildren(next);
         // Keep the keyboard where it was, unless a newer terminal became the active one meanwhile
         // (an animated change runs a moment later).

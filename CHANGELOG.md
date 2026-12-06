@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Lighter:** RickSSH.exe uses ~110 MB instead of ~320 MB (WPF no longer creates a Direct3D device of its own; Edge
+  draws the whole UI). Terminals you can't see stop drawing, and after 30 s hidden they give back their GPU renderer
+  (it comes back when shown). Idle CPU with 12 terminals ≈ 1 % of one core. `tests/e2e/load.sh` measures it.
+- **Start-up ≈ 0.50 s:** the JSON serializer is warmed up while Edge starts, so the UI's first call takes 9 ms
+  instead of 26.
 - **Faster:** the first connection starts while the terminal is still being built (310 → 220 ms to a local server),
   and Edge's engine starts in parallel with the window (start-up ≈ 0.52 s). `tests/e2e/perf.sh` measures both.
 - **Easier to read:** secondary (grey) text meets WCAG AA (4.5:1) in every theme, even on hover and selected rows;

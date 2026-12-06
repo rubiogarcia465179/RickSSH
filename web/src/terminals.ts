@@ -242,17 +242,9 @@ export class TermView {
     if (this.opened || !this.body.isConnected) return;
     this.opened = true;
     this.term.open(this.body);
-    if (useWebgl && webglInUse < MAX_WEBGL) {
-      try {
-        const gl = new WebglAddon();
-        gl.onContextLoss(() => this.dropWebgl());
-        this.term.loadAddon(gl);
-        this.webgl = gl;
-        webglInUse++;
-      } catch {
-        this.webgl = null; // no GPU: DOM renderer
-      }
-    }
+    this.useWebgl = useWebgl;
+    if (useWebgl) this.loadWebgl();
+    if (this.parked) this.setParked(true); // opened in the background (restored at start-up)
     this.scheduleFit();
   }
 
@@ -479,9 +471,49 @@ export class TermView {
     webglInUse--;
   }
 
+  private useWebgl = false;
+  private parked = false;
+  private parkTimer = 0;
+
+  private loadWebgl(): void {
+    if (this.webgl || webglInUse >= MAX_WEBGL) return;
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => this.dropWebgl());
+      this.term.loadAddon(gl);
+      this.webgl = gl;
+      webglInUse++;
+    } catch {
+      this.webgl = null; // no GPU: DOM renderer
+    }
+  }
+
+  /**
+   * Not on screen (another tab, minimized): after a while its GPU renderer is released (canvas
+   * memory, a WebGL context) and comes back when it is shown again.
+   */
+  setParked(parked: boolean): void {
+    this.parked = parked;
+    clearTimeout(this.parkTimer);
+    if (parked) {
+      if (this.webgl) this.parkTimer = window.setTimeout(() => this.dropWebgl(), TermView.parkRelease);
+    } else if (this.useWebgl && this.opened && !this.webgl) {
+      this.loadWebgl();
+      this.term.refresh(0, this.term.rows - 1);
+    }
+  }
+
+  static parkRelease = 30_000;
+
+  /** E2E: whether the GPU renderer is in use. */
+  get gpu(): boolean {
+    return !!this.webgl;
+  }
+
   dispose(): void {
     clearTimeout(this.reconnectTimer);
     this.resizeObserver.disconnect();
+    clearTimeout(this.parkTimer);
     this.dropWebgl();
     this.term.dispose();
     this.frame.remove();
