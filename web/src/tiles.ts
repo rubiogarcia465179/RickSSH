@@ -133,9 +133,10 @@ export const MIN_PART = { w: 360, h: 160 };
  * others. <paramref name="near"/> lists candidates in tiers (the terminal it was opened from,
  * then terminals on the same server); within the first tier that has room, the largest space is
  * split along its longer side. A space is only split when both halves stay usable; if no
- * candidate has room, the largest space on screen is split.
+ * candidate has room, the largest space on screen is split. With <paramref name="explicit"/>
+ * (you asked for it next to that terminal) the first candidate is used whatever its size.
  */
-export function insertNear(t: Tile | null, key: string, near: string | null | string[][], w = 1600, h = 900, min = MIN_PART): Tile {
+export function insertNear(t: Tile | null, key: string, near: string | null | string[][], w = 1600, h = 900, min = MIN_PART, explicit = false): Tile {
   if (!t) return leaf(key);
   const all = leaves(t);
   const tiers = near === null ? [] : typeof near === 'string' ? [[near]] : near;
@@ -147,7 +148,9 @@ export function insertNear(t: Tile | null, key: string, near: string | null | st
   };
   const largest = (ks: string[]) => ks.map(info).sort((a, b) => b.area - a.area)[0];
   let pick: ReturnType<typeof info> | undefined;
-  for (const tier of tiers) {
+  const asked = explicit ? tiers[0]?.find((k) => all.includes(k)) : undefined;
+  if (asked) pick = info(asked);
+  else for (const tier of tiers) {
     pick = largest(tier.filter((k) => all.includes(k)).filter((k) => info(k).fits));
     if (pick) break;
   }

@@ -101,7 +101,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Drag a session onto the terminal area** to open it exactly there.
 - Right-click a folder › **Open all side by side** to open a whole environment at once.
 
-The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with. On the right, **CPU · RAM · Disk** show how busy the server is (Linux servers; yellow from 75 %, red from 90 %; hover for cores, load and sizes). They are read every 5 s over the same connection, without installing anything.
+The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic. Hover KEX to also see the server software and the type of host key the server proved its identity with. On the right, **CPU · RAM · Disk** show how busy the server is (Linux servers; yellow from 75 %, red from 90 %; hover for cores, load and sizes). They are read every 5 s over the same connection, without installing anything.
 
 In the output, **ERROR** (also *fatal, critical, failed, panic*) is shown in red and **WARN** in yellow. Full-screen programs such as vim or less are left alone; *Settings › Appearance* turns it off.
 
@@ -140,29 +140,18 @@ A title bar shows only the server and the folder, plus × to close. Everything e
 (duplicate, open another session, files, tunnels, VS Code, rename, maximize, minimize, reconnect). Drag **tabs** in the
 tab bar to reorder them; **Ctrl+Tab** / **Alt+Shift+→** move between tabs / terminals.
 
-## 6. The files panel: Files, Sessions, Transfers
+## 6. The left column: Sessions, Files, Transfers
 
-**On the left by default, like MobaXterm:** once you are connected, the left column shows that server's files instead of the session list, so the terminal keeps the whole right side. The **Sessions · Files · Transfers** tabs at the top of the column switch between them (**Ctrl+B** toggles Sessions/Files). To have the panel on the right instead: *Settings › Behavior › File explorer › Right*. The rest of this section describes the panel on the right; on the left it works the same.
+**Like MobaXterm:** once you are connected, the left column shows that server's files instead of the session list, so
+the terminal keeps the whole right side. Three tabs at the top of the column:
 
-![One session: its files, a link back to the sessions list, and the VS Code button](screenshots/panel-single.png)
-
-The panel on the right has three views, as tabs at its top:
-
-| View | What it shows |
+| Tab | What it shows |
 |---|---|
-| **Files** (default when a session is open) | The files of the session's server, **following your `cd`** in the terminal (untick *follow terminal* to browse freely). |
-| **Sessions** | All saved sessions of the current session tab, grouped by folder, with a search box. Click one: if it is open you jump to it and see its files; if not, it connects. |
+| **Sessions** | Your saved sessions (the session list). |
+| **Files** (when a session is open) | The files of the selected terminal's server, **following your `cd`** (untick *Follow* to browse freely). The coloured dot at the start of the path is that server's colour; click another terminal to see its files. Each terminal remembers its own folder. |
 | **Transfers** | Uploads and downloads in progress (with cancel) and the recent ones. A badge counts running transfers. |
 
-**One session on screen:** the Files view shows that server (the *Sessions* tab goes back to the list of saved sessions).
-
-**Several sessions on screen (side by side):** a row of chips, *Files of web-01 · web-02 · api-01 · db-01*, appears at the top, in the same colours as the panes. Click a chip, or simply click in a pane, and the panel shows that session's files. Each session remembers its own folder.
-
-![Several sessions: the chips choose whose files are shown](screenshots/panel-split.png)
-
-Show or hide the panel with **Ctrl+B** or the panel button at the top right. When it is hidden, a slim rail with the three icons stays on the right edge, so it is always one click away. Drag the panel's left edge to resize it (double-click to reset); the sessions panel on the left works the same way.
-
-![Panel hidden: the rail on the right edge](screenshots/panel-rail.png)
+**Ctrl+B** switches between Sessions and Files. Drag the column's right edge to resize it (double-click to reset).
 
 **Working with files:**
 
@@ -171,13 +160,12 @@ Show or hide the panel with **Ctrl+B** or the panel button at the top right. Whe
 | Go somewhere | Double-click folders, click a folder name in the path bar, use ↑ (parent) and ⌂ (home), or click empty space in the path bar and type a path |
 | Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
 | Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
-| Download | Double-click a file (→ Downloads), select files and click **Download**, or right-click › *Download to…* |
+| Download | Double-click a file (→ Downloads), or right-click › *Download to Downloads* / *Download to…* (works on several selected files) |
 | Download to the clipboard | Right-click › *Copy to clipboard* (or **Ctrl+C** in the list), then paste in Explorer/Finder. |
 | Manage | Right-click: rename (F2), delete (Del), new folder, **Copy full path** (file name included; one per line for several), **Copy name**, *cd here in the terminal* |
 
 **Hidden files** (`.cache`, `.config`...) are hidden, like in a file manager. The eye button in the toolbar, or **Ctrl+H** in the list, shows them.
 
-![The Sessions view](screenshots/panel-sessions.png)
 
 ## 7. Copy and paste
 

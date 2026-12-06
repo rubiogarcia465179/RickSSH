@@ -1,9 +1,9 @@
 import type { App } from '../app';
 import { rpc, sendDrop, sendInput } from '../bridge';
-import { append, clear, formatBytes, h, icon, iconButton } from '../dom';
+import { clear, formatBytes, h, icon, iconButton } from '../dom';
 import { groupColor } from '../layout';
 import type { TermView } from '../terminals';
-import type { Profile, RemoteEntry, TransferProgress } from '../types';
+import type { RemoteEntry, TransferProgress } from '../types';
 import { confirmDialog, contextMenu, promptDialog, toast } from './dialogs';
 
 const quote = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
@@ -13,19 +13,15 @@ const parent = (p: string) => (p === '/' ? '/' : p.replace(/\/+$/, '').replace(/
 export type PanelMode = 'files' | 'sessions' | 'transfers';
 
 /**
- * The right-hand panel. Three views:
- * - Files: the files of the selected terminal's server, following its current folder. With
- *   several terminals on screen, a row of chips (one per terminal, in the panes' colours)
- *   picks which one; clicking a pane does the same. Each terminal keeps its own folder.
- * - Sessions: every saved session; click to jump to it, or to connect.
+ * The left column while connected, like MobaXterm. Tabs on top: Sessions (the session list
+ * itself, shown when this panel is hidden), Files and Transfers.
+ * - Files: the files of the selected terminal's server, following its current folder; click a
+ *   terminal to see its files. Each terminal keeps its own folder.
  * - Transfers: uploads and downloads, running and recent.
- * When hidden, a slim rail with the same three icons stays on the right edge.
  */
 export class SftpPanel {
-  readonly el = h('section', { class: 'sftp', hidden: true, 'aria-label': 'Files and sessions' });
-  /** Shown instead of the panel when it is hidden. */
-  readonly rail = h('nav', { class: 'side-rail', 'aria-label': 'Open the side panel' });
-  /** Files on the left (like MobaXterm): Sessions / Files / Transfers on top of the left column. */
+  readonly el = h('section', { class: 'sftp', hidden: true, 'aria-label': 'Files' });
+  /** Sessions / Files / Transfers on top of the left column. */
   readonly leftBar = h('div', { class: 'panel-modes left-modes', role: 'tablist', hidden: true });
   visible = false;
   mode: PanelMode = 'files';
@@ -43,18 +39,15 @@ export class SftpPanel {
   /** Remembered folder per terminal, also used as the fallback target for drops and pastes. */
   private readonly dirs = new Map<string, string>();
   private readonly history: TransferProgress[] = [];
-  private sessionFilter = '';
 
-  private readonly modeBar = h('div', { class: 'panel-modes', role: 'tablist' });
   private readonly filesView = h('div', { class: 'panel-view files-view' });
-  private readonly sessionsView = h('div', { class: 'panel-view sessions-view' });
   private readonly transfersView = h('div', { class: 'panel-view transfers-view' });
-  private readonly switcher = h('div', { class: 'session-switcher' });
+  /** Whose files these are: the server's colour, like its tab and title bar (name in the tooltip). */
+  private readonly serverDot = h('span', { class: 'dot path-dot' });
   private readonly crumbs = h('div', { class: 'crumbs', title: 'Click a folder to go there · click empty space to type a path' });
   private readonly pathInput = h('input', { class: 'input mono path', spellcheck: 'false', hidden: true });
   private readonly list = h('div', { class: 'file-list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true' });
   private readonly transfersEl = h('div', { class: 'transfers' });
-  private readonly sessionList = h('div', { class: 'panel-sessions' });
 
   constructor(private readonly app: App) {
     this.hiddenBtn = iconButton('eye', 'Show hidden files (Ctrl+H)', () => this.toggleHidden(), this.app.settings.showHidden ? 'on' : '');
@@ -71,7 +64,6 @@ export class SftpPanel {
     this.crumbs.addEventListener('click', (e) => e.target === this.crumbs && this.editPath(true));
 
     this.filesView.append(
-      this.switcher,
       h('div', { class: 'sftp-toolbar' },
         iconButton('up', 'Parent folder (Backspace)', () => this.path && void this.navigate(parent(this.path))),
         iconButton('home', 'Home folder', () => void this.navigate('~')),
@@ -80,21 +72,13 @@ export class SftpPanel {
         iconButton('upload', 'Upload files…', () => void this.uploadDialog()),
         this.hiddenBtn,
         h('span', { class: 'spacer' }),
-        h('label', { class: 'check mini', title: "Follow the terminal's current folder" }, followBox, 'follow terminal')),
-      h('div', { class: 'sftp-path' }, this.crumbs, this.pathInput),
+        h('label', { class: 'check mini', title: "Follow the terminal's current folder (cd in the terminal, the files follow)" }, followBox, 'Follow')),
+      h('div', { class: 'sftp-path' }, this.serverDot, this.crumbs, this.pathInput),
       this.list);
 
-    const search = h('input', { class: 'input', placeholder: 'Search saved sessions', spellcheck: 'false', onInput: (e: Event) => {
-      this.sessionFilter = (e.target as HTMLInputElement).value.trim().toLowerCase();
-      this.renderSessions();
-    } });
-    this.sessionsView.append(
-      h('div', { class: 'panel-search' }, icon('search', 14), search),
-      this.sessionList,
-      h('div', { class: 'panel-footer' }, h('button', { class: 'btn plain small', onClick: () => void app.newSession() }, icon('plus', 14), 'New session')));
     this.transfersView.append(this.transfersEl);
 
-    this.el.append(this.modeBar, this.filesView, this.sessionsView, this.transfersView);
+    this.el.append(this.filesView, this.transfersView);
 
     this.list.addEventListener('keydown', (e) => this.onKey(e));
     this.list.addEventListener('dragover', (e) => {
@@ -123,21 +107,10 @@ export class SftpPanel {
     this.renderChrome();
   }
 
-  /** The explorer sits on the left, in place of the session list (Sessions = the session list). */
-  get left(): boolean {
-    return this.app.settings.filesSide === 'left';
-  }
-
-  /** Shows the panel or hides it; on the left, hiding it shows the session list instead. */
+  /** Shows the panel or hides it; hiding it shows the session list in its place. */
   private applyVisible(): void {
     this.el.hidden = !this.visible;
-    if (this.left) {
-      this.app.sidebar.el.hidden = this.visible;
-      this.rail.hidden = true;
-    } else {
-      this.app.sidebar.el.hidden = false;
-      this.rail.hidden = this.visible;
-    }
+    this.app.sidebar.el.hidden = this.visible;
   }
 
   private shownEntries(): RemoteEntry[] {
@@ -163,7 +136,7 @@ export class SftpPanel {
   // ---------------------------------------------------------------- visibility and modes
 
   show(visible: boolean, mode?: PanelMode): void {
-    if (mode === 'sessions' && this.left) visible = false; // the session list is the left column itself
+    if (mode === 'sessions') visible = false; // the session list is the left column itself
     else if (mode) this.mode = mode;
     this.visible = visible;
     this.applyVisible();
@@ -178,7 +151,7 @@ export class SftpPanel {
   }
 
   setMode(mode: PanelMode): void {
-    if (mode === 'sessions' && this.left) return this.show(false);
+    if (mode === 'sessions') return this.show(false);
     this.mode = mode;
     if (!this.visible) this.show(true);
     this.renderChrome();
@@ -187,43 +160,21 @@ export class SftpPanel {
 
   renderChrome(): void {
     const running = [...this.app.transfers.values()].filter((t) => t.state === 'running').length;
-    const tab = (mode: PanelMode, ic: string, label: string, badge?: number) => h('button', {
-      class: 'panel-mode' + (this.mode === mode ? ' on' : ''),
-      role: 'tab',
-      'aria-selected': String(this.mode === mode),
-      onClick: () => this.setMode(mode),
-    }, icon(ic, 14), h('span', {}, label), badge ? h('span', { class: 'badge-count' }, String(badge)) : null);
-    this.modeBar.replaceChildren(
-      tab('files', 'folder', 'Files'),
-      tab('sessions', 'server', 'Sessions'),
-      tab('transfers', 'upload', 'Transfers', running),
-      h('span', { class: 'spacer' }),
-      iconButton('close', `Hide panel (${this.app.settings.shortcuts.toggleSftp})`, () => this.app.toggleFiles()));
-    // On the left the same three views are tabs on top of the column, shown once a terminal is open.
+    // Shown once a terminal is open; before that the left column is simply the session list.
     const leftTab = (mode: PanelMode, ic: string, label: string, on: boolean, badge?: number) => h('button', {
       class: 'panel-mode' + (on ? ' on' : ''),
       role: 'tab',
       'aria-selected': String(on),
+      title: mode === 'transfers' ? undefined : `${label} (${this.app.settings.shortcuts.toggleSftp} switches)`,
       onClick: () => (mode === 'sessions' ? this.show(false) : this.show(true, mode)),
     }, icon(ic, 14), h('span', {}, label), badge ? h('span', { class: 'badge-count' }, String(badge)) : null);
     this.leftBar.replaceChildren(
       leftTab('sessions', 'server', 'Sessions', !this.visible),
       leftTab('files', 'folder', 'Files', this.visible && this.mode === 'files'),
       leftTab('transfers', 'upload', 'Transfers', this.visible && this.mode === 'transfers', running));
-    this.leftBar.hidden = !this.left || this.app.views.length === 0;
-    this.modeBar.hidden = this.left;
+    this.leftBar.hidden = this.app.views.length === 0;
     this.filesView.hidden = this.mode !== 'files';
-    this.sessionsView.hidden = this.mode !== 'sessions';
     this.transfersView.hidden = this.mode !== 'transfers';
-
-    const railBtn = (mode: PanelMode, ic: string, title: string, badge?: number) =>
-      h('button', { class: 'rail-btn', title, onClick: () => this.show(true, mode) }, icon(ic, 18), badge ? h('span', { class: 'badge-count' }, String(badge)) : null);
-    this.rail.replaceChildren(
-      railBtn('files', 'folder', `Files (${this.app.settings.shortcuts.toggleSftp})`),
-      railBtn('sessions', 'server', 'Saved sessions'),
-      railBtn('transfers', 'upload', 'Transfers', running));
-    this.rail.hidden = this.visible || this.left;
-    if (this.mode === 'sessions') this.renderSessions();
     if (this.mode === 'transfers') this.renderTransfers();
   }
 
@@ -231,7 +182,7 @@ export class SftpPanel {
 
   /** Called whenever the active terminal or the set of terminals on screen changes. */
   bind(view: TermView | null): void {
-    this.renderSwitcher();
+    this.renderServerDot(view);
     if (!this.visible || view === this.view) return;
     this.view = view;
     this.selected.clear();
@@ -241,10 +192,8 @@ export class SftpPanel {
       this.error = '';
       // Nothing to browse: the saved sessions are the useful view.
       if (this.mode === 'files') {
-        if (this.left) {
-          this.visible = false;
-          this.applyVisible();
-        } else this.mode = 'sessions';
+        this.visible = false;
+        this.applyVisible();
       }
       this.renderChrome();
       this.render();
@@ -263,27 +212,12 @@ export class SftpPanel {
     void this.navigate(this.dirs.get(view.key) ?? (this.follow ? view.cwd : null) ?? '~');
   }
 
-  /** Chips for every terminal on screen; the selected one is the one whose files are shown. */
-  renderSwitcher(): void {
-    const onScreen = this.app.panesOnScreen();
-    clear(this.switcher);
-    if (onScreen.length <= 1) {
-      const v = onScreen[0] ?? this.view;
-      this.switcher.className = 'session-switcher solo';
-      append(this.switcher,
-        v ? h('span', { class: 'switch-current' }, h('span', { class: 'dot', style: { background: groupColor(v.group) } }), h('b', {}, this.app.numberedTitle(v)), h('span', { class: 'muted' }, v.profile.host)) : null);
-      return;
-    }
-    this.switcher.className = 'session-switcher';
-    this.switcher.append(h('span', { class: 'switch-label' }, 'Files of'));
-    for (const v of onScreen) {
-      this.switcher.append(h('button', {
-        class: 'switch-chip' + (v === this.app.active ? ' on' : '') + (v.state !== 'open' ? ' off' : ''),
-        title: `${v.profile.username ? v.profile.username + '@' : ''}${v.profile.host}${v.cwd ? '\n' + v.cwd : ''}`,
-        style: { '--chip': groupColor(v.group) },
-        onClick: () => this.app.setActive(v, true),
-      }, h('span', { class: 'dot', style: { background: groupColor(v.group) } }), this.app.numberedTitle(v)));
-    }
+
+  private renderServerDot(view: TermView | null): void {
+    this.serverDot.hidden = !view;
+    if (!view) return;
+    this.serverDot.style.background = groupColor(view.group);
+    this.serverDot.title = `Files of ${this.app.numberedTitle(view)} (${view.profile.username ? view.profile.username + '@' : ''}${view.profile.host})`;
   }
 
   terminalCwdChanged(view: TermView): void {
@@ -402,46 +336,7 @@ export class SftpPanel {
     return this.dirFor(view);
   }
 
-  // ---------------------------------------------------------------- sessions view
 
-  renderSessions(): void {
-    if (this.mode !== 'sessions' || !this.visible) return;
-    clear(this.sessionList);
-    const { sessions, folders, spaces } = this.app.doc;
-    const folderPath = (id: string | null | undefined): string => {
-      const f = folders.find((x) => x.id === id);
-      return f ? (f.parentId ? folderPath(f.parentId) + ' / ' : '') + f.name : '';
-    };
-    const q = this.sessionFilter;
-    const space = this.app.settings.activeSpace;
-    const list = sessions
-      .filter((s) => space === null || s.spaceId === space)
-      .filter((s) => !q || `${s.name} ${s.host} ${s.username} ${folderPath(s.folderId)}`.toLowerCase().includes(q));
-    // Group under "Tab · Folder" headings, open sessions first within each group.
-    const groups = new Map<string, Profile[]>();
-    for (const s of list) {
-      const key = [space === null ? spaces.find((x) => x.id === s.spaceId)?.name : null, folderPath(s.folderId)].filter(Boolean).join(' · ') || 'Top level';
-      (groups.get(key) ?? groups.set(key, []).get(key)!).push(s);
-    }
-    if (list.length === 0) this.sessionList.append(h('div', { class: 'file-empty' }, q ? 'No matching sessions.' : 'No saved sessions in this tab yet.'));
-    for (const [key, items] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
-      this.sessionList.append(h('div', { class: 'panel-group' }, key));
-      for (const s of items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
-        const open = this.app.views.filter((v) => v.profile.id === s.id);
-        const live = open.some((v) => v.state === 'open');
-        this.sessionList.append(h('button', {
-          class: 'panel-session' + (live ? ' live' : ''),
-          title: live ? 'Show this session and its files' : 'Connect',
-          onClick: () => void this.app.focusOrOpen(s.id),
-        },
-          h('span', { class: 'live-dot' }),
-          icon('server', 14),
-          h('span', { class: 'ps-name' }, s.name),
-          h('span', { class: 'ps-host' }, `${s.username ? s.username + '@' : ''}${s.host}`),
-          h('span', { class: 'ps-action' }, live ? (open.length > 1 ? `${open.length} open` : 'open') : 'connect')));
-      }
-    }
-  }
 
   // ---------------------------------------------------------------- transfers view
 

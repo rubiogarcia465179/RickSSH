@@ -3,7 +3,7 @@ import { append, clear, formatBytes, h, icon, iconButton } from './dom';
 import { autoLayout, groupColor } from './layout';
 import { parseSettings, type Settings } from './settings';
 import { comboFromEvent, findAction, type ActionId } from './shortcuts';
-import { PANE_MIME, shortPath, TermView, type TermHooks } from './terminals';
+import { PANE_MIME, TermView, type TermHooks } from './terminals';
 import type { LocalAddress, Profile, ProfileDoc, ServerStats, TerminalInfo, TransferProgress } from './types';
 import { applyAppTheme, findAppTheme, isDark } from './appThemes';
 import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast } from './ui/dialogs';
@@ -23,14 +23,6 @@ export interface InitData {
   doc: ProfileDoc;
   settings: string | null;
   version: string;
-}
-
-/** "45 s", "12 min", "3 h 05 min". */
-function formatDuration(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
 
 export class App {
@@ -53,9 +45,6 @@ export class App {
   private readonly ipsEl = h('button', { class: 'my-ips', title: "This PC's IP addresses (click for all, and to copy)" });
   private addresses: LocalAddress[] = [];
   private publicIp: string | null = null;
-  private filesDismissed = false;
-  /** The panel was opened automatically (not by the user), so it may also close automatically. */
-  private filesAuto = false;
   private readonly workspace = h('div', { class: 'workspace' });
   private readonly center = h('div', { class: 'center' });
   /**
@@ -80,7 +69,6 @@ export class App {
   /** Rebuild the workspace with a short animation (panes glide to their new places). */
   private animateNext = false;
   private readonly leftCol = h('div', { class: 'leftcol' });
-  private readonly filesResizer: HTMLElement;
   private readonly stage = h('div', { class: 'stage' });
   private readonly parking = h('div', { class: 'parking', 'aria-hidden': 'true' });
   private readonly status = h('div', { class: 'statusbar' });
@@ -114,9 +102,11 @@ export class App {
         h('p', { class: 'hint' }, 'Tip: right-click a folder and choose "Open all side by side".')));
 
     this.workspace.append(this.parking, this.stage, this.snapPreview);
-    this.filesResizer = h('div', { class: 'resizer files-resizer', title: 'Drag to resize the files panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragFiles(e), onDblclick: () => this.setFilesWidth(380) });
-    this.center.append(this.workspace, this.filesResizer, this.sftp.el, this.sftp.rail);
-    this.leftCol.append(this.sftp.leftBar, this.sidebar.el);
+    this.center.append(this.workspace);
+    // Like MobaXterm: once connected, the left column shows the server's files in place of the
+    // session list (tabs Sessions · Files · Transfers on top), so the terminal keeps the right side.
+    this.leftCol.append(this.sftp.leftBar, this.sidebar.el, this.sftp.el);
+    root.setAttribute('data-files-side', 'left');
     const main = h('div', { class: 'main' },
       h('div', { class: 'tabbar' }, this.tabsEl, this.tabTools, this.ipsEl),
       this.center,
@@ -124,10 +114,8 @@ export class App {
       this.status);
     root.append(h('div', { class: 'shell' }, this.leftCol, h('div', { class: 'resizer', title: 'Drag to resize the sessions panel (double-click to reset)', onMousedown: (e: MouseEvent) => this.dragSidebar(e), onDblclick: () => { this.settings.sidebarWidth = 260; document.querySelector<HTMLElement>('#app')!.style.setProperty('--sidebar-w', '260px'); this.saveSettingsSoon(); } }), main));
     root.style.setProperty('--sidebar-w', this.settings.sidebarWidth + 'px');
-    root.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
 
     this.applyTheme();
-    this.applyFilesSide();
     setOsName(init.os ?? 'windows');
     this.wireBridge();
     this.wireKeys();
@@ -156,7 +144,6 @@ export class App {
     if (this.settings.activeSpace && !this.doc.spaces.some((s) => s.id === this.settings.activeSpace)) this.settings.activeSpace = null;
 
     this.renderAll();
-    setInterval(() => this.active?.state === 'open' && this.renderStatus(), 30_000); // Keeps "Up" current
     setInterval(() => void this.pollStats(), 5000);
     document.addEventListener('visibilitychange', () => void this.pollStats());
     if (this.settings.restoreSessions && !isDev) {
@@ -239,7 +226,6 @@ export class App {
       if (this.settings.activeSpace && !doc.spaces.some((s: { id: string }) => s.id === this.settings.activeSpace)) this.settings.activeSpace = null;
       this.sidebar.render();
       this.renderAll();
-      this.sftp.renderSessions();
     });
     onAsk(async (kind, data) => {
       if (kind === 'hostkey') return hostKeyDialog(data);
@@ -337,7 +323,9 @@ export class App {
     view.setState('connecting');
     view.resetSentSize();
     view.resetModes();
-    view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
+    // A second terminal on a connected server opens at once (same connection): nothing to announce.
+    const instant = !forceNew && this.views.some((x) => x !== view && x.profile.id === p.id && x.state === 'open');
+    if (!instant) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
     try {
       const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });
       if (!this.views.includes(view)) {
@@ -357,16 +345,8 @@ export class App {
       this.renderAll(); // the IP is known now, so the automatic arrangement can put it with its server
       this.sidebar.render();
       void this.pollStats();
-      if (this.settings.filesSide === 'left') {
-        // Like MobaXterm: connecting shows that server's files where the session list was.
-        if (this.settings.autoOpenFiles && view === this.active) this.sftp.show(true, 'files');
-      } else if (this.settings.autoOpenFiles && !this.filesDismissed && !this.sftp.visible && this.roomForFiles()) {
-        this.sftp.show(true, 'files');
-        this.filesAuto = true;
-      } else if (this.sftp.visible && this.sftp.mode === 'sessions' && view === this.active) {
-        this.sftp.setMode('files'); // you just opened it from the list: show its files
-      }
-      this.sftp.renderSessions();
+      // Like MobaXterm: connecting shows that server's files where the session list was.
+      if (this.settings.autoOpenFiles && view === this.active) this.sftp.show(true, 'files');
       if (view === this.active) view.focus();
     } catch (e) {
       view.setState('closed');
@@ -612,7 +592,8 @@ export class App {
       if (placed.includes(v.key)) continue;
       const from = this.nearFor.get(v.key);
       const sameServer = placed.filter((k) => this.views.find((x) => x.key === k)?.group === v.group);
-      t = insertNear(t, v.key, [from ? [from] : [], sameServer], w, hgt);
+      // Opened from a terminal ("Open another session here", duplicate, restore): right beside it.
+      t = from && placed.includes(from) ? insertNear(t, v.key, from, w, hgt, undefined, true) : insertNear(t, v.key, [sameServer], w, hgt);
     }
     if (t && tileViews(t).length === 0) t = null;
     if (t) this.tiles.set(key, t);
@@ -910,36 +891,9 @@ export class App {
     }
   }
 
-  /**
-   * Files on the left: the explorer takes the session list's place while you are connected (like
-   * MobaXterm), so the terminal keeps the whole right side. Or on the right, next to the terminal.
-   */
-  applyFilesSide(): void {
-    const left = this.settings.filesSide === 'left';
-    document.querySelector<HTMLElement>('#app')?.setAttribute('data-files-side', this.settings.filesSide);
-    if (left && this.sftp.el.parentElement !== this.leftCol) {
-      this.leftCol.append(this.sftp.el);
-      if (this.sftp.mode === 'sessions') this.sftp.mode = 'files';
-    } else if (!left && this.sftp.el.parentElement !== this.center) {
-      this.center.insertBefore(this.sftp.el, this.sftp.rail);
-    }
-    this.sftp.show(this.sftp.visible);
-  }
-
+  /** Files ⇄ Sessions in the left column (Ctrl+B). */
   toggleFiles(): void {
-    this.filesDismissed = this.sftp.visible;
-    this.filesAuto = false;
     this.sftp.show(!this.sftp.visible);
-  }
-
-  /** Terminals keep at least ~80 columns: the file panel only opens by itself when it fits. */
-  private roomForFiles(): boolean {
-    if (this.settings.filesSide === 'left') return true; // it takes the session list's place, not the terminal's
-    // With several sessions on screen the panel stays too (it shows the selected one's files);
-    // it only steps aside when the window is too narrow for the terminals.
-    const panel = this.settings.sftpWidth;
-    const withPanel = this.workspace.clientWidth - (this.sftp.visible ? 0 : panel);
-    return withPanel > 520;
   }
 
   private cycleSpace(dir: number): void {
@@ -986,7 +940,6 @@ export class App {
 
   applySettings(): void {
     this.applyTheme();
-    this.applyFilesSide();
     for (const v of this.views) v.applySettings(this.settings);
     this.saveSettingsSoon();
   }
@@ -1025,15 +978,6 @@ export class App {
    * in an invisible "parking" layer of the same size, so they keep their correct remote size.
    */
   renderWorkspace(): void {
-    // Side by side grew: give the space back to the terminals if the panel opened by itself,
-    // and bring it back when there is room again (unless the user closed it).
-    if (this.workspace.clientWidth > 0 && this.settings.filesSide === 'right') {
-      if (this.filesAuto && this.sftp.visible && !this.roomForFiles()) {
-        this.sftp.show(false);
-      } else if (this.filesAuto && !this.sftp.visible && !this.filesDismissed && this.settings.autoOpenFiles && this.active?.state === 'open' && this.roomForFiles()) {
-        this.sftp.show(true);
-      }
-    }
     const shown = this.spaceViews();
     if (this.active && !shown.includes(this.active)) this.active = shown.find((v) => !this.minimized.has(v.key)) ?? shown[shown.length - 1] ?? null;
     let signature: string;
@@ -1192,8 +1136,7 @@ export class App {
     }
     this.tabTools.append(
       iconButton('broadcast', `Multi-execution (${this.settings.shortcuts.toggleMultiExec})`, () => this.toggleMultiExec(), this.multiExecOpen ? 'on' : ''),
-      iconButton('code', `Open the current folder in Visual Studio Code (${this.settings.shortcuts.openVsCode})`, () => void this.openVsCode(), this.active?.state === 'open' ? '' : 'dim'),
-      iconButton('files', `Files and sessions panel (${this.settings.shortcuts.toggleSftp})`, () => this.toggleFiles(), this.sftp.visible ? 'on' : ''));
+      iconButton('code', `Open the current folder in Visual Studio Code (${this.settings.shortcuts.openVsCode})`, () => void this.openVsCode(), this.active?.state === 'open' ? '' : 'dim'));
   }
 
   // ---------------------------------------------------------------- this PC's IPs (top right)
@@ -1278,7 +1221,6 @@ export class App {
       const p = v.profile, info = v.info;
       // The resolved address only adds something when the session uses a name, not an IP address.
       const resolved = info?.groupAddress && info.groupAddress !== p.host ? info.groupAddress : null;
-      const server = info?.serverVersion?.replace(/^SSH-[\d.]+-/, '');
       const detail = (label: string, value: string, title: string, cls = '') =>
         h('span', { class: 'status-detail ' + cls, title }, h('span', { class: 'status-label' }, label), value);
       append(this.status,
@@ -1287,11 +1229,10 @@ export class App {
         resolved ? h('span', { title: `${p.host} resolves to this address` }, '→ ' + resolved) : null,
         // Short names in the bar, the full story in the tooltip (incl. the server's verified host key type).
         info?.keyExchange ? detail('KEX', info.keyExchange.replace(/-sha\d+(@openssh\.com)?$/, '') + (info.postQuantum ? ' · PQ' : ''),
-          `Key exchange: ${info.keyExchange}${info.postQuantum ? '\nHybrid post-quantum: ML-KEM / NTRU Prime combined with X25519' : ''}${info.hostKeyAlgorithm ? `\nServer identity verified with its ${info.hostKeyAlgorithm} host key (pinned)` : ''}`, info.postQuantum ? 'pq' : '') : null,
+          `Key exchange: ${info.keyExchange}${info.serverVersion ? `\nServer: ${info.serverVersion.replace(/^SSH-[\d.]+-/, '')}` : ''}${info.postQuantum ? '\nHybrid post-quantum: ML-KEM / NTRU Prime combined with X25519' : ''}${info.hostKeyAlgorithm ? `\nServer identity verified with its ${info.hostKeyAlgorithm} host key (pinned)` : ''}`, info.postQuantum ? 'pq' : '') : null,
         info?.cipher ? detail('Cipher', info.cipher.replace(/@openssh\.com$/, ''), `Encryption: ${info.cipher}`) : null,
-        server ? detail('Server', server, info!.serverVersion, 'low') : null,
-        v.state === 'open' && v.openedAt ? detail('Up', formatDuration(Date.now() - v.openedAt), 'Connected for', 'low') : null,
-        v.cwd ? h('span', { class: 'mono status-cwd', title: `Current folder: ${v.cwd}\nDropped and pasted files go here` }, shortPath(v.cwd)) : null);
+        // The folder is in the title bar and in Files; the server software in KEX's tooltip.
+        null);
     }
     this.status.append(h('span', { class: 'spacer' }));
     if (v?.state === 'open' && v.stats && this.settings.serverStats) this.status.append(this.statsView(v.stats));
@@ -1302,27 +1243,6 @@ export class App {
     }
   }
 
-  /** The files panel's width, keeping at least 320 pixels for the terminal. */
-  private setFilesWidth(width: number): void {
-    const room = this.workspace.clientWidth + (this.sftp.visible ? this.settings.sftpWidth : 0) - 320;
-    this.settings.sftpWidth = Math.round(Math.max(220, Math.min(width, Math.max(220, room))));
-    document.querySelector<HTMLElement>('#app')!.style.setProperty('--sftp-w', this.settings.sftpWidth + 'px');
-    this.saveSettingsSoon();
-  }
-
-  private dragFiles(e: MouseEvent): void {
-    e.preventDefault();
-    const right = this.sftp.el.getBoundingClientRect().right;
-    document.body.classList.add('resizing');
-    const move = (m: MouseEvent) => this.setFilesWidth(right - m.clientX);
-    const up = () => {
-      document.body.classList.remove('resizing');
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-    };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-  }
 
   private dragSidebar(e: MouseEvent): void {
     e.preventDefault();

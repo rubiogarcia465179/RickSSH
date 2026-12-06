@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- **Nothing said twice (design pass):**
+  - **One session list:** the files panel's own *Sessions* view (a second list with its own search) is gone; the left
+    column's *Sessions* tab is the list.
+  - **One files panel, on the left** like MobaXterm: the *File explorer: left/right* setting, the rail on the right edge,
+    the panel's × and the files button at the top right are gone. The column's tabs and **Ctrl+B** switch Sessions ⇄ Files.
+  - **No "Files of" chips:** click a terminal to see its files; a dot in the server's colour starts the path bar.
+  - Title bars show the name and folder (the address is in the status bar and the tooltip); the status bar no longer
+    repeats the folder, the server software (now in KEX's tooltip) or the uptime.
+  - A second terminal on a connected server opens without a *Connecting to…* line (it is instant).
+  - *follow terminal* is now *Follow*, so it fits on one line.
 - **The name once:** "RickSSH" is in the window's title bar only; the session list starts with its buttons, and the
   empty workspace says *No open connections*.
 - **The server's CPU, RAM and disk in the status bar** (Linux servers), like MobaXterm's footer: *CPU 12%  RAM 41%
@@ -39,7 +49,7 @@
 
 - **Files on the left, like MobaXterm:** once you are connected, the left column shows the server's files in place
   of the session list (tabs *Sessions · Files · Transfers* on top), so the terminal gets the whole right side.
-  *Settings › Behavior › File explorer* puts it back on the right. Narrow panels hide the date column.
+  Narrow panels hide the date column.
 - **No more junk characters after the PC was idle:** a reconnected shell starts from clean terminal modes, so mouse
   tracking or focus reports left on by the old session (vim, tmux, Claude Code...) no longer type `[I`, `[O` or
   `[<35;..M` when you come back to the window. Characters are redrawn after sleep (the GPU can return a stale glyph

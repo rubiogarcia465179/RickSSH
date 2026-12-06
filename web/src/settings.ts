@@ -38,8 +38,6 @@ export interface Settings {
   activeSpace: string | null;
   /** Open the file browser automatically when a connection is active. */
   autoOpenFiles: boolean;
-  /** Where the file explorer goes: on the left in place of the session list (like MobaXterm), or on the right. */
-  filesSide: 'left' | 'right';
   /** Show dot files (.cache, .config...) in the file explorer. */
   showHidden: boolean;
   /** Colour ERROR (red) and WARN (yellow) words in terminal output. */
@@ -51,7 +49,6 @@ export interface Settings {
   version: number;
   openProfiles: string[];
   sidebarWidth: number;
-  sftpWidth: number;
   shortcuts: Record<ActionId, string>;
 }
 
@@ -78,7 +75,6 @@ export const DEFAULT_SETTINGS: Settings = {
   codePath: '',
   activeSpace: null,
   autoOpenFiles: true,
-  filesSide: 'left',
   showHidden: false,
   highlightKeywords: true,
   serverStats: true,
@@ -86,7 +82,6 @@ export const DEFAULT_SETTINGS: Settings = {
   version: 5,
   openProfiles: [],
   sidebarWidth: 260,
-  sftpWidth: 380,
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };
 

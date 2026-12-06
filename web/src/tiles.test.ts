@@ -84,5 +84,8 @@ describe('automatic arrangement', () => {
     // Tiers: the terminal it was opened from first, then the same server's.
     expect(signature(insertNear(t, 'c', [['a'], ['b']], 1600, 900))).toBe('row(col(a,c),b)');
   });
+  it('an explicit neighbour wins, even when small', () => {
+    const t = { t: 'split', dir: 'row', a: leaf('a'), b: leaf('b'), ratio: 0.25 } as const;
+    expect(signature(insertNear(t, 'c', 'a', 1600, 300, undefined, true))).toBe('row(row(a,c),b)');
+  });
 });
-

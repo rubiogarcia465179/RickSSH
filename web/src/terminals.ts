@@ -63,7 +63,6 @@ export class TermView {
   info: TerminalInfo | null = null;
   state: TermState = 'connecting';
   /** When this terminal last connected, for the status bar. */
-  openedAt?: number;
   title: string;
   customTitle = false;
   remoteTitle = '';
@@ -343,7 +342,6 @@ export class TermView {
   }
 
   setState(state: TermState, message?: string): void {
-    if (state === 'open' && this.state !== 'open') this.openedAt = Date.now();
     this.state = state;
     this.frame.dataset.state = state;
     if (state === 'closed' && message) this.writeNotice(`[${message}] Press Enter to reconnect.`);
@@ -360,9 +358,10 @@ export class TermView {
 
   updateHeader(): void {
     this.titleEl.textContent = this.displayTitle ?? this.title;
+    // Name and folder; the address is in the status bar (and in this tooltip).
     const addr = this.info?.groupAddress ?? this.profile.host;
-    this.metaEl.textContent = [addr, this.cwd && shortPath(this.cwd)].filter(Boolean).join(' · ');
-    this.metaEl.title = this.cwd ?? '';
+    this.metaEl.textContent = this.cwd ? shortPath(this.cwd) : '';
+    this.metaEl.title = [addr, this.cwd].filter(Boolean).join('\n');
     this.frame.title = this.remoteTitle || `${this.profile.username}@${this.profile.host}`;
     this.dotEl.style.background = groupColor(this.group);
     this.frame.style.setProperty('--accent', groupColor(this.group));

@@ -282,7 +282,6 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
     h('h3', {}, 'Startup'),
     check(s.restoreSessions, (v) => (s.restoreSessions = v), 'Reopen the sessions that were open when RickSSH closed (asks for any password that isn\'t saved)'),
     h('h3', {}, 'Panels'),
-    field('File explorer', select(s.filesSide, [['left', 'Left, in place of the session list while connected (like MobaXterm)'], ['right', 'Right, next to the terminal']], (v) => (s.filesSide = v))),
     check(s.autoOpenFiles, (v) => (s.autoOpenFiles = v), 'Show the server\'s files when connected'),
     check(s.serverStats, (v) => (s.serverStats = v), 'Show the server\'s CPU, memory and disk in the status bar'),
     field('Session list order', select(s.sidebarSort, [['alpha', 'A–Z'], ['manual', 'My own order (drag and drop)']], (v) => (s.sidebarSort = v))),
