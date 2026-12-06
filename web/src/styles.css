@@ -92,18 +92,18 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .sel-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
 
 /* ---------- tabs */
-.tabbar { display: flex; align-items: center; background: var(--bg-1); border-bottom: 1px solid var(--line); min-height: 34px; }
+.tabbar { display: flex; align-items: center; background: var(--bg-1); border-bottom: 1px solid var(--line); height: 30px; flex: none; }
 .tabs { display: flex; flex: 1; overflow-x: auto; scrollbar-width: none; align-items: stretch; }
-.tab { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 12px; height: 34px; max-width: 220px; border-right: 1px solid var(--line); color: var(--muted); cursor: pointer; flex: none; }
+.tab { display: flex; align-items: center; gap: 7px; padding: 0 4px 0 10px; height: 30px; max-width: 220px; border-right: 1px solid var(--line); color: var(--muted); cursor: pointer; flex: none; }
 .tab:hover { background: var(--bg-2); }
 .tab.active { background: var(--bg); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); }
 .tab.state-closed .tab-title { text-decoration: line-through; opacity: 0.7; }
 .tab.state-connecting .dot { animation: pulse 1s infinite; }
-.tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-close { width: 20px; height: 20px; opacity: 0; }
 .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
 .tab-check { margin: 0; }
-.tab-new { margin: 4px; }
+.tab-new { margin: 2px 4px; align-self: center; }
 .tab-tools { display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; max-width: 55%; overflow-x: auto; scrollbar-width: none; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 
@@ -260,7 +260,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .drag-ghost { position: fixed; top: -100px; left: 0; padding: 4px 10px; background: var(--accent-2); color: #fff; border-radius: var(--radius); font-size: 12px; }
 
 /* ---------- this PC's IPs */
-.my-ips { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--text); font: 12px var(--mono); cursor: pointer; flex: none; white-space: nowrap; }
+.my-ips { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--text); font: 12px var(--mono); cursor: pointer; flex: none; white-space: nowrap; }
 .my-ips:hover { background: var(--bg-2); }
 .ip { display: inline-flex; align-items: center; gap: 5px; }
 .ip-kind { font: 10px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
@@ -309,12 +309,12 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .pane-header .spacer { display: none; }
 .toast { cursor: pointer; }
 
-/* Tabs shrink to fit before they scroll, so every open terminal stays visible. */
-.tab { flex: 0 1 200px; min-width: 84px; }
+/* Tabs are as wide as their name (up to 220px) and shrink before they scroll; the close button sits at the right edge. */
+.tab { flex: 0 1 auto; min-width: 84px; }
 .tabs { scrollbar-width: none; }
 
 /* Tab titles win over the tool chips: tabs keep a readable width, chips scroll instead. */
-.tab { min-width: 118px; }
+.tab { min-width: 96px; }
 .tab-tools { max-width: 38%; }
 .btn { white-space: nowrap; }
 

@@ -6,6 +6,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { sendAck, sendResize } from './bridge';
 import { h, icon, iconButton } from './dom';
+import { droppedImage } from './drop';
 import { groupColor } from './layout';
 import { themeFor, type Settings } from './settings';
 import { newId, type Profile, type TerminalInfo } from './types';
@@ -31,6 +32,8 @@ export interface TermHooks {
   focus(view: TermView): void;
   contextMenu(view: TermView, e: MouseEvent): void;
   drop(view: TermView, data: DataTransfer): void;
+  /** An image dragged out of a web page: a data: URL or an http(s) address. */
+  dropImage(view: TermView, src: string): void;
   selectionChanged(view: TermView): void;
   reconnect(view: TermView): void;
   close(view: TermView): void;
@@ -64,7 +67,10 @@ export class TermView {
   cwd: string | null = null;
   selected = false;
   closedByUser = false;
+  /** The last close was a lost connection (not `exit`), so the app may reconnect by itself. */
+  lost = false;
   reconnectAttempts = 0;
+  private reconnectTimer = 0;
   /** Position chosen by the user (drag and drop); new panes go last. */
   order = 0;
 
@@ -161,17 +167,34 @@ export class TermView {
       e.preventDefault();
       hooks.contextMenu(this, e);
     });
+    // Files and photos are uploaded to the shell's folder; an image dragged out of a web page is
+    // fetched and uploaded too; plain text is typed, like in a local terminal.
+    const external = (dt: DataTransfer | null) => !!dt && !dt.types.includes(PANE_MIME) && !dt.types.includes('application/x-rickssh')
+      && !dt.types.includes('application/x-rickssh-group') && ['Files', 'text/uri-list', 'text/html', 'text/plain'].some((t) => dt.types.includes(t));
     this.body.addEventListener('dragover', (e) => {
-      if (!e.dataTransfer?.types.includes('Files')) return;
+      if (!external(e.dataTransfer)) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
+      e.stopPropagation();
+      e.dataTransfer!.dropEffect = 'copy';
       this.frame.classList.add('drop-target');
     });
-    this.body.addEventListener('dragleave', () => this.frame.classList.remove('drop-target'));
+    this.body.addEventListener('dragleave', (e) => {
+      if (!this.body.contains(e.relatedTarget as Node)) this.frame.classList.remove('drop-target');
+    });
     this.body.addEventListener('drop', (e) => {
+      if (!external(e.dataTransfer)) return;
       e.preventDefault();
+      e.stopPropagation();
       this.frame.classList.remove('drop-target');
-      if (e.dataTransfer?.files.length) hooks.drop(this, e.dataTransfer);
+      const dt = e.dataTransfer!;
+      if (dt.files.length) return hooks.drop(this, dt);
+      const image = droppedImage(dt);
+      if (image) return hooks.dropImage(this, image);
+      const text = dt.getData('text/plain');
+      if (text && this.state === 'open') {
+        this.term.paste(text);
+        this.term.focus();
+      }
     });
 
     this.resizeObserver = new ResizeObserver(() => this.scheduleFit());
@@ -265,6 +288,33 @@ export class TermView {
     const b = this.term.buffer.active;
     const atStart = b.baseY + b.cursorY === 0 && b.cursorX === 0;
     this.term.write(`${atStart ? '' : '\r\n'}\x1b[2m${text}\x1b[0m\r\n`);
+  }
+
+  /**
+   * A new shell starts from a clean terminal. Modes the previous session left on (mouse tracking,
+   * focus reports, application cursor keys, alternate screen...) would otherwise survive a dropped
+   * connection, and focusing the window or moving the mouse would type "[I", "[O" or "[<35;..M"
+   * into the new shell. Scrollback stays.
+   */
+  resetModes(): void {
+    this.term.write('\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b>\x1b[!p\x1b[0 q\x1b[?25h');
+  }
+
+  /** One pending reconnect at most; <paramref name="fn"/> null cancels it. */
+  retryIn(ms: number, fn: (() => void) | null): void {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = fn ? window.setTimeout(fn, ms) : 0;
+  }
+
+  /** After sleep the GPU can hand back a stale glyph atlas without a context-loss event: redraw it. */
+  refreshGlyphs(): void {
+    if (!this.opened) return;
+    try {
+      this.term.clearTextureAtlas();
+    } catch {
+      /* DOM renderer */
+    }
+    this.term.refresh(0, this.term.rows - 1);
   }
 
   setState(state: TermState, message?: string): void {
@@ -390,6 +440,7 @@ export class TermView {
   }
 
   dispose(): void {
+    clearTimeout(this.reconnectTimer);
     this.resizeObserver.disconnect();
     this.dropWebgl();
     this.term.dispose();

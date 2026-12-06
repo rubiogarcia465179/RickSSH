@@ -100,10 +100,17 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
                 break;
             case "drop":
-                // Windows/WebView2: real paths came with the message.
-                if (droppedPaths is { Count: > 0 })
+                // Windows/WebView2: real paths came with the message. Virtual files (a photo dragged
+                // from a browser, WhatsApp, Outlook or the Photos app) have none: ask the UI for their bytes.
+                var expected = root.TryGetProperty("count", out var cnt) && cnt.TryGetInt32(out var c) ? c : droppedPaths?.Count ?? 0;
+                var real = droppedPaths?.Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p))).ToList() ?? [];
+                if (expected > 0 && real.Count < expected && OptStr(root, "token") is { } token)
                 {
-                    _ = SafeUploadAsync(Str(root, "term"), droppedPaths, OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                    PostEvent("dropBytes", new { token });
+                }
+                else if (real.Count > 0)
+                {
+                    _ = SafeUploadAsync(Str(root, "term"), real, OptStr(root, "dir"), OptStr(root, "fallbackDir"));
                 }
 
                 break;
@@ -340,6 +347,10 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 return VsCodeLauncher.Find(_ui.OsName) is not null;
             case "term.cwd":
                 return _sessions.Get(Str(p, "id"))?.Cwd;
+
+            // -------- an image dragged out of a web page (no file attached)
+            case "drop.url":
+                return await DropUrlAsync(Str(p, "term"), Str(p, "url"), OptStr(p, "dir"), OptStr(p, "fallbackDir"));
 
             // -------- clipboard
             case "clip.paste":
@@ -586,6 +597,74 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
         var roots = StrList(m, "roots").Select(r => Path.Combine(upload.Root, r)).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
         _ = SafeUploadAsync(Str(m, "term"), roots, OptStr(m, "dir"), OptStr(m, "fallbackDir"));
+    }
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    private const long MaxDroppedImage = 256L << 20;
+
+    /// <summary>Downloads an image dragged from a web page and uploads it like a dropped file.</summary>
+    private async Task<object?> DropUrlAsync(string termId, string url, string? dir, string? fallbackDir)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            throw new InvalidOperationException("Only images from http(s) addresses can be dropped.");
+        }
+
+        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > MaxDroppedImage)
+        {
+            throw new InvalidOperationException("The dropped image is larger than 256 MB.");
+        }
+
+        var name = DroppedFileName(uri, response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName,
+            response.Content.Headers.ContentType?.MediaType);
+        var folder = Path.Combine(_paths.TempDir, "drop-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        await using (var src = await response.Content.ReadAsStreamAsync())
+        await using (var dst = File.Create(path))
+        {
+            var buffer = new byte[81920];
+            long total = 0;
+            int n;
+            while ((n = await src.ReadAsync(buffer)) > 0)
+            {
+                total += n;
+                if (total > MaxDroppedImage)
+                {
+                    throw new InvalidOperationException("The dropped image is larger than 256 MB.");
+                }
+
+                await dst.WriteAsync(buffer.AsMemory(0, n));
+            }
+        }
+
+        await UploadAsync(termId, [path], dir, fallbackDir);
+        return null;
+    }
+
+    /// <summary>A safe local file name for a downloaded image: the server's name, else the URL's, plus an extension from its type.</summary>
+    internal static string DroppedFileName(Uri uri, string? disposition, string? mediaType)
+    {
+        var name = (disposition ?? Uri.UnescapeDataString(uri.Segments.LastOrDefault() ?? "")).Trim().Trim('"', '/');
+        name = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) || ch is '/' or '\\' or ':' ? '_' : ch));
+        if (name is "" or "." or "..")
+        {
+            name = "image-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        }
+
+        if (name.Length > 120)
+        {
+            name = name[..120];
+        }
+
+        if (!Path.HasExtension(name) && mediaType is { } mt && mt.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            name += "." + mt[6..].Replace("jpeg", "jpg").Replace("svg+xml", "svg").Split('+', ';')[0];
+        }
+
+        return name;
     }
 
     private async Task<object> PasteAsync(string termId, string? fallbackDir)

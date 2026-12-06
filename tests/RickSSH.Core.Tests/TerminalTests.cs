@@ -48,6 +48,21 @@ public class TerminalTests
     }
 
     [Fact]
+    public void Late_marker_keeps_waiting_while_only_the_injection_echo_came_back()
+    {
+        var f = new ShellIntegrationFilter();
+        f.BeginSwallow();
+        Assert.True(f.StillEchoingInjection); // nothing back yet: slow link
+        f.Process(" __rk_osc7(){ printf", out _);
+        Assert.True(f.StillEchoingInjection); // the shell is echoing our line
+
+        var menu = new ShellIntegrationFilter();
+        menu.BeginSwallow();
+        menu.Process("Select an option [1-3]: ", out _);
+        Assert.False(menu.StillEchoingInjection); // something else answered: give up
+    }
+
+    [Fact]
     public void Filter_handles_marker_split_across_chunks()
     {
         var f = new ShellIntegrationFilter();

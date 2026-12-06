@@ -103,7 +103,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 
 The status bar shows the connection: user, host and port; the resolved IP (when you connected by name); **KEX**, the key exchange that created this connection's keys, marked **PQ** when it is post-quantum; **Cipher**, the encryption protecting the traffic; the server software; how long you have been connected; and the folder you are in. Hover KEX to also see the type of host key the server proved its identity with.
 
-If a connection drops, the terminal reconnects by itself and keeps its scrollback. After you type `exit`, press **Enter** to reconnect.
+If a connection drops, the terminal reconnects by itself and keeps its scrollback. It keeps trying (1, 2, 5, 10, 30 s) and tries again at once when the PC wakes up, the window gets focus, or the network comes back. After you type `exit`, press **Enter** to reconnect.
 
 ## 5. Many terminals: tabs and split view
 
@@ -159,11 +159,11 @@ Show or hide the panel with **Ctrl+B** or the panel button at the top right. Whe
 | To | Do |
 |---|---|
 | Go somewhere | Double-click folders, click a folder name in the path bar, use ↑ (parent) and ⌂ (home), or click empty space in the path bar and type a path |
-| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Or the upload button. |
+| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
 | Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
 | Download | Double-click a file (→ Downloads), select files and click **Download**, or right-click › *Download to…* |
 | Download to the clipboard | Right-click › *Copy to clipboard* (or **Ctrl+C** in the list), then paste in Explorer/Finder. |
-| Manage | Right-click: rename (F2), delete (Del), new folder, copy path, *cd here in the terminal* |
+| Manage | Right-click: rename (F2), delete (Del), new folder, **Copy full path** (file name included; one per line for several), **Copy name**, *cd here in the terminal* |
 
 The bar at the bottom of the Files view always offers **Open in Visual Studio Code**, **cd here** and **Copy path** for the selected folder, or for the folder shown when nothing is selected.
 

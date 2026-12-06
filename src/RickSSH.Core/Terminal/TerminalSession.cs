@@ -38,6 +38,11 @@ public sealed class TerminalSession : IDisposable
     private static readonly TimeSpan PromptWaitMax = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan MarkerTimeout = TimeSpan.FromSeconds(2.5);
 
+    // A slow link (Wi-Fi coming back after sleep) can take longer than MarkerTimeout to echo the
+    // injected line; waiting up to this long keeps that echo off the screen.
+    private static readonly TimeSpan MarkerTimeoutMax = TimeSpan.FromSeconds(12);
+    private DateTime _injectedAt;
+
     private readonly ShellStream _stream;
     private readonly ITerminalSink _sink;
     private readonly Channel<byte[]> _input = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
@@ -246,6 +251,7 @@ public sealed class TerminalSession : IDisposable
             }
 
             _deadlineTimer?.Dispose();
+            _injectedAt = DateTime.UtcNow;
             _markerTimer = new Timer(_ => OnMarkerTimeout(), null, MarkerTimeout, Timeout.InfiniteTimeSpan);
         }
     }
@@ -274,6 +280,12 @@ public sealed class TerminalSession : IDisposable
         {
             if (_integration == 2 && _filter.Swallowing)
             {
+                if (_filter.StillEchoingInjection && DateTime.UtcNow - _injectedAt < MarkerTimeoutMax)
+                {
+                    _markerTimer?.Change(TimeSpan.FromMilliseconds(500), Timeout.InfiniteTimeSpan);
+                    return;
+                }
+
                 Emit(_filter.Abort());
                 FinishIntegration(sendEnter: true);
             }

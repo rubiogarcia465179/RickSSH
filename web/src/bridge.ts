@@ -69,6 +69,9 @@ function onJson(m: any): void {
         .catch(() => null)
         .then((value) => wv.postMessage(JSON.stringify({ op: 'answer', id: m.id, value: value ?? null })));
       return;
+    case 'dropBytes':
+      dropBytes(m.data?.token);
+      return;
     default:
       listeners.get(m.op)?.forEach((fn) => fn(m.data !== undefined ? m.data : m));
   }
@@ -97,7 +100,17 @@ type DropMeta = { term: string; dir?: string | null; fallbackDir?: string | null
  */
 export function sendDrop(meta: DropMeta, data: DataTransfer): void {
   if (!isPhotino) {
-    wv.postMessageWithAdditionalObjects(JSON.stringify({ op: 'drop', ...meta }), data.files);
+    // Photos dragged from a browser, WhatsApp, Outlook or the Photos app are "virtual" files with no
+    // path on disk. Keep their bytes: the host asks for them (dropBytes) when a path is missing.
+    const token = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    const files = [...data.files];
+    pendingDrops.set(token, { meta, files });
+    setTimeout(() => pendingDrops.delete(token), 60_000);
+    try {
+      wv.postMessageWithAdditionalObjects(JSON.stringify({ op: 'drop', token, count: files.length, ...meta }), data.files);
+    } catch {
+      dropBytes(token); // the web view would not pass these files on: send the bytes
+    }
     return;
   }
   const uris = data.getData('text/uri-list');
@@ -108,6 +121,20 @@ export function sendDrop(meta: DropMeta, data: DataTransfer): void {
   }
   const entries = [...data.items].map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => !!e);
   void streamEntries(meta, entries.length ? entries : null, [...data.files]);
+}
+
+const pendingDrops = new Map<string, { meta: DropMeta; files: File[] }>();
+
+/** Host: the dropped files have no paths (virtual files), send their bytes instead. */
+function dropBytes(token: string): void {
+  const d = pendingDrops.get(token);
+  pendingDrops.delete(token);
+  if (d) void streamEntries(d.meta, null, d.files);
+}
+
+/** Uploads in-memory files (an image pulled out of a web page, for example) like dropped files. */
+export function sendFiles(meta: DropMeta, files: File[]): void {
+  void streamEntries(meta, null, files);
 }
 
 async function streamEntries(meta: DropMeta, entries: FileSystemEntry[] | null, files: File[]): Promise<void> {

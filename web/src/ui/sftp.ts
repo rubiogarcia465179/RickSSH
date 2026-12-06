@@ -507,6 +507,13 @@ export class SftpPanel {
     void rpc('sftp.copyToClipboard', { term: this.view.info.id, paths: items.map((i) => i.path) });
   }
 
+  /** Full paths, file name included; several items go one per line. */
+  private copyPaths(items: RemoteEntry[]): void {
+    if (items.length === 0) return;
+    const text = items.map((i) => i.path).join('\n');
+    void rpc('clip.writeText', { text }).then(() => toast(items.length === 1 ? `Copied ${text}` : `Copied ${items.length} paths`));
+  }
+
   private menu(e: MouseEvent): void {
     const items = this.selection();
     const one = items.length === 1 ? items[0] : null;
@@ -515,7 +522,8 @@ export class SftpPanel {
       { label: one?.isDirectory ? 'Open' : 'Download to Downloads', action: () => (one?.isDirectory ? void this.navigate(one.path) : void this.download(items.map((i) => i.path))) },
       { label: 'Download to…', action: () => void this.download(items.map((i) => i.path), true) },
       { label: 'Copy to clipboard (paste in your file manager)', hint: 'Ctrl+C', action: () => this.copyToClipboard(items) },
-      { label: 'Copy path', disabled: !one, action: () => void rpc('clip.writeText', { text: one!.path }) },
+      { label: items.length > 1 ? `Copy full paths (${items.length})` : 'Copy full path', disabled: items.length === 0, action: () => this.copyPaths(items) },
+      { label: 'Copy name', disabled: !one, action: () => void rpc('clip.writeText', { text: one!.name }).then(() => toast(`Copied ${one!.name}`)) },
       { label: 'cd here in the terminal', disabled: !one?.isDirectory, action: () => this.view?.info && sendInput(this.view.info.id, `cd ${quote(one!.path)}\r`) },
       { separator: true, label: '' },
       { label: 'Rename…', hint: 'F2', disabled: !one, action: () => void this.rename(one!) },

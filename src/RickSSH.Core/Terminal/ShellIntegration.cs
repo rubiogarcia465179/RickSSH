@@ -84,6 +84,26 @@ public sealed class ShellIntegrationFilter
 
     public bool Swallowing { get; private set; }
 
+    /// <summary>
+    /// The marker is late, but the shell is still busy with the injected line: nothing came back yet
+    /// (slow link, e.g. right after the PC wakes up) or what came back is its echo. Showing the held
+    /// output now would print that echo as junk, so it is worth waiting longer.
+    /// </summary>
+    public bool StillEchoingInjection
+    {
+        get
+        {
+            if (_held.Length == 0)
+            {
+                return true;
+            }
+
+            var held = _held.ToString();
+            return held.Contains("__rk_", StringComparison.Ordinal) || held.Contains("precmd_functions", StringComparison.Ordinal)
+                || held.Contains("PROMPT_COMMAND", StringComparison.Ordinal) || held.Contains("rickssh-ready", StringComparison.Ordinal);
+        }
+    }
+
     public void BeginSwallow()
     {
         _held.Clear();

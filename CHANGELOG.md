@@ -3,6 +3,22 @@
 
 ## Unreleased
 
+- **No more junk characters after the PC was idle:** a reconnected shell starts from clean terminal modes, so mouse
+  tracking or focus reports left on by the old session (vim, tmux, Claude Code...) no longer type `[I`, `[O` or
+  `[<35;..M` when you come back to the window. Characters are redrawn after sleep (the GPU can return a stale glyph
+  atlas), and on a slow link the shell-integration line is kept hidden until the shell answers (up to 12 s instead of 2.5 s),
+  instead of showing its echo.
+- **Reconnects that keep trying:** a failed reconnect attempt used to end the 1/2/5/10/30 s ladder. Now it continues,
+  and dropped sessions reconnect at once when the PC wakes up, the window gets focus or the network changes.
+- **Typing works right after copy/paste from the right-click menu:** the menu kept the keyboard focus, so keys went
+  nowhere until you clicked the terminal again. Focus now returns to where it was, and menu *Copy* clears the selection.
+- **Drop photos from anywhere:** images dragged from a browser, WhatsApp, Outlook or the Photos app (files without a
+  path on disk) are uploaded to the folder you are in, like files from Explorer. An image dragged out of a web page is
+  downloaded and uploaded. Dropped text is typed into the terminal, like in a local terminal.
+- **Files: Copy full path and Copy name:** the full path includes the file name, works with several files (one per
+  line), and confirms what was copied.
+- **Slimmer tab bar:** 30 px instead of 34, tabs as wide as their name, and the close button at the tab's right edge.
+
 - **Calmer window (design pass):** session rows drop the server and key icons repeated on every row (saved
   credentials are in the row's tooltip), and session names line up with folder names. Session tabs show a count
   only for terminals running in *other* tabs, so the row fits on one line. "Open in Visual Studio Code" in the

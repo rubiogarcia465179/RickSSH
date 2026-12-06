@@ -1,4 +1,4 @@
-import { isDev, on, onAsk, onOutput, rpc, sendDrop, sendInput, sendInputMany } from './bridge';
+import { isDev, on, onAsk, onOutput, rpc, sendDrop, sendFiles, sendInput, sendInputMany } from './bridge';
 import { append, clear, formatBytes, h, icon, iconButton } from './dom';
 import { autoLayout, groupColor } from './layout';
 import { parseSettings, type Settings } from './settings';
@@ -159,13 +159,20 @@ export class App {
       view.setState('closed', reason);
       this.renderTabs();
       this.renderStatus();
-      const lost = typeof reason === 'string' && reason.startsWith('Connection lost');
-      if (lost && view.profile.advanced.autoReconnect && !view.closedByUser && view.reconnectAttempts < 5) {
-        const delay = [1000, 2000, 5000, 10000, 30000][view.reconnectAttempts++];
-        view.writeNotice(`Reconnecting in ${delay / 1000}s...`);
-        setTimeout(() => view.state === 'closed' && this.views.includes(view) && void this.connect(view), delay);
-      }
+      view.lost = typeof reason === 'string' && reason.startsWith('Connection lost');
+      this.scheduleReconnect(view);
     });
+    // Back from sleep or a network change: reconnect dropped sessions at once, and redraw glyphs
+    // (the GPU may return a stale atlas after sleep, which shows as garbled characters).
+    const wake = () => {
+      for (const v of this.views) {
+        v.refreshGlyphs();
+        if (v.state === 'closed' && v.lost && v.profile.advanced.autoReconnect && !v.closedByUser) void this.reconnect(v);
+      }
+    };
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
+    on('net', () => setTimeout(wake, 1500));
     on('cwd', ({ id, cwd }) => {
       const view = this.byTermId.get(id);
       if (!view) return;
@@ -286,6 +293,7 @@ export class App {
     const p = view.profile;
     view.setState('connecting');
     view.resetSentSize();
+    view.resetModes();
     view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
     try {
       const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });
@@ -295,6 +303,7 @@ export class App {
       }
       view.info = info;
       view.reconnectAttempts = 0;
+      view.lost = false;
       this.byTermId.set(info.id, view);
       view.setState('open');
       for (const chunk of this.early.get(info.id) ?? []) view.write(chunk);
@@ -315,7 +324,16 @@ export class App {
     } catch (e) {
       view.setState('closed', (e as Error).message);
       this.renderTabs();
+      this.scheduleReconnect(view); // still offline (e.g. just woke up): keep trying
     }
+  }
+
+  /** Auto-reconnect after a lost connection: 1, 2, 5, 10, 30 s; failed attempts continue the ladder. */
+  private scheduleReconnect(view: TermView): void {
+    if (!view.lost || !view.profile.advanced.autoReconnect || view.closedByUser || view.reconnectAttempts >= 5) return;
+    const delay = [1000, 2000, 5000, 10000, 30000][view.reconnectAttempts++];
+    view.writeNotice(`Reconnecting in ${delay / 1000}s...`);
+    view.retryIn(delay, () => view.state === 'closed' && this.views.includes(view) && void this.connect(view));
   }
 
   close(view: TermView): void {
@@ -339,7 +357,9 @@ export class App {
   }
 
   async reconnect(view: TermView): Promise<void> {
+    if (view.state === 'connecting') return;
     view.reconnectAttempts = 0;
+    view.retryIn(0, null);
     await this.connect(view);
   }
 
@@ -399,6 +419,19 @@ export class App {
     drop: (view, data) => {
       if (!view.info || view.state !== 'open') return toast('Connect first, then drop files.', 'error');
       sendDrop({ term: view.info.id, fallbackDir: this.sftp.dirFor(view) }, data);
+    },
+    dropImage: (view, src) => {
+      if (!view.info || view.state !== 'open') return toast('Connect first, then drop files.', 'error');
+      const meta = { term: view.info.id, fallbackDir: this.sftp.dirFor(view) };
+      if (src.startsWith('data:')) {
+        void fetch(src).then((r) => r.blob()).then((b) => {
+          const ext = (b.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace(/\+.*/, '');
+          sendFiles(meta, [new File([b], `image-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`, { type: b.type })]);
+        }).catch(() => toast('Could not read the dropped image.', 'error'));
+        return;
+      }
+      toast('Downloading the image…');
+      void rpc('drop.url', { ...meta, url: src }).catch((e) => toast((e as Error).message, 'error', 6000));
     },
     selectionChanged: (view) => {
       if (this.settings.copyOnSelect && view.term.hasSelection()) void rpc('clip.writeText', { text: view.term.getSelection() });
@@ -592,7 +625,7 @@ export class App {
     }
     const sc = this.settings.shortcuts;
     contextMenu(e.clientX, e.clientY, [
-      { label: 'Copy', hint: sc.copy, disabled: !view.term.hasSelection(), action: () => this.copy(view) },
+      { label: 'Copy', hint: sc.copy, disabled: !view.term.hasSelection(), action: () => (this.copy(view), view.term.clearSelection()) },
       { label: 'Paste', hint: sc.paste, action: () => void this.paste(view) },
       { label: 'Select all', action: () => view.term.selectAll() },
       { label: 'Find...', hint: sc.find, action: () => view.openSearch() },

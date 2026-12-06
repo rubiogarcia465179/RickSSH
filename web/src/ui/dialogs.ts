@@ -119,6 +119,13 @@ export interface MenuItem {
 
 export function contextMenu(x: number, y: number, items: MenuItem[]): void {
   document.querySelector('.context-menu')?.remove();
+  // The menu takes the keyboard focus while open; give it back afterwards (the terminal you
+  // right-clicked keeps receiving keys) unless the chosen action moved it somewhere else.
+  const prev = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const restoreFocus = () => requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if ((!now || now === document.body || menu.contains(now)) && prev?.isConnected) prev.focus();
+  });
   const menu = h('div', { class: 'context-menu', role: 'menu' },
     ...items.map((it) => it.separator
       ? h('div', { class: 'menu-sep' })
@@ -127,22 +134,27 @@ export function contextMenu(x: number, y: number, items: MenuItem[]): void {
           role: 'menuitem',
           disabled: it.disabled,
           onClick: () => {
-            menu.remove();
+            close();
             it.action?.();
+            restoreFocus();
           },
         }, h('span', {}, it.label), it.hint ? h('kbd', {}, it.hint) : null)));
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.min(x, window.innerWidth - r.width - 4) + 'px';
   menu.style.top = Math.min(y, window.innerHeight - r.height - 4) + 'px';
-  const dismiss = (e: Event) => {
-    if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
-    if (e.type === 'mousedown' && menu.contains(e.target as Node)) return;
+  function close(): void {
     menu.remove();
     document.removeEventListener('mousedown', dismiss, true);
     document.removeEventListener('keydown', dismiss, true);
     window.removeEventListener('blur', dismiss);
-  };
+  }
+  function dismiss(e: Event): void {
+    if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+    if (e.type === 'mousedown' && menu.contains(e.target as Node)) return;
+    close();
+    if (e.type !== 'blur') restoreFocus();
+  }
   setTimeout(() => {
     document.addEventListener('mousedown', dismiss, true);
     document.addEventListener('keydown', dismiss, true);
