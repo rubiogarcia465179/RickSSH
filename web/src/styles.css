@@ -279,6 +279,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .quick-open { position: fixed; inset: 0; z-index: 55; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: rgba(5, 7, 10, 0.45); }
 .qo-box { width: min(640px, 92vw); background: var(--bg-1); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); padding: 10px; }
 .qo-box > .input { font-size: 15px; padding: 9px 12px; }
+.qo-title { font-size: 15px; font-weight: 600; padding: 2px 4px 10px; }
 .qo-list { max-height: 50vh; overflow: auto; margin-top: 8px; }
 .qo-item { display: grid; grid-template-columns: 18px auto 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: var(--radius); cursor: pointer; }
 .qo-item.on, .qo-item:hover { background: var(--bg-3); }

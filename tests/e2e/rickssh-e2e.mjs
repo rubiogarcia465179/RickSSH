@@ -201,6 +201,11 @@ const btn = (label) => js(`[...document.querySelectorAll('.modal-footer .btn')].
 const cssBg = () => js(`getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()`);
 await check('settings title is just "Settings"; the version sits under the pages', async () => { await openSettings(); const r = await js(`({ title: document.querySelector('.modal h2, .modal-title, .modal header')?.textContent, version: document.querySelector('.settings-version')?.textContent })`);
   await js(`[...document.querySelectorAll('.modal-footer .btn')].find(b => b.textContent === 'Cancel').click()`); await sleep(200); if (r.title !== 'Settings' || !/^Version \d/.test(r.version ?? '')) throw new Error(JSON.stringify(r)); return `"${r.title}" · ${r.version}`; });
+await check('the tab bar\'s "New SSH session" button opens the New SSH session panel', async () => {
+  await js(`document.querySelector('.tab-new').click()`); await until(`!!document.querySelector('.quick-open input')`, 2000, 'panel');
+  const r = await js(`[document.querySelector('.tab-new').textContent, document.querySelector('.qo-title')?.textContent, document.querySelector('.quick-open input').placeholder, [...document.querySelectorAll('.qo-item.new .qo-name')].map(x => x.textContent).join()].join(' | ')`);
+  await js(`document.querySelector('.quick-open input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  if (!/^New SSH session \| New SSH session \| user@host.* \| Create a saved session…$/.test(r)) throw new Error(r); return r; });
 await check('empty screen: New session and Quick connect buttons; multi-execution count selects all/none', async () => {
   const sp = await js(`rickssh.doc.spaces.find(s => !rickssh.views.some(v => v.profile.spaceId === s.id))?.id ?? null`); if (!sp) return 'skipped (every session tab has terminals)';
   await js(`rickssh.setSpace('${sp}')`); await sleep(300); const btns = await js(`[...document.querySelectorAll('.empty-actions .btn')].map(b => b.textContent.trim()).join('|')`); await js(`rickssh.setSpace(null)`); await sleep(200);

@@ -4,7 +4,8 @@
 ## Unreleased
 
 - **"New SSH session" button:** the small "+" in the tab bar is now a green, labelled button that stays in view
-  however many tabs are open. It opens the same quick open: a saved session, or type user@host.
+  however many tabs are open. It opens a panel titled "New SSH session": type user@host (Enter connects), pick a
+  saved session, or "Create a saved session…" for the full editor (name, folder, key, tunnels).
 - **.NET 10** (LTS, supported until November 2028) instead of .NET 9. Building needs the .NET 10 SDK.
 - Tests: E2E and screenshot runs stop only the RickSSH they started, never yours. Screenshots redact the status
   bar even when it redraws during the shot.

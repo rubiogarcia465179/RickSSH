@@ -1217,7 +1217,7 @@ export class App {
     }
     // Owner (2026-12-06): new sessions start here, so it is a big labelled button that is easy to find, and it stays
     // in view however many tabs there are.
-    const newTitle = `Open a saved session, or type user@host (${this.settings.shortcuts.quickOpen})`;
+    const newTitle = `Type user@host, or pick a saved session (${this.settings.shortcuts.quickOpen})`;
     this.tabsEl.append(h('button', { class: 'tab-new', title: newTitle, 'aria-label': 'New SSH session', onClick: () => this.quickOpen() },
       icon('plus', 15), 'New SSH session'));
 
