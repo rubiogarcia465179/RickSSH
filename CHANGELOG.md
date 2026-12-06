@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Background tabs tell you when something happens:** a dot on the tab for new output, a ✓ (and a short notice)
+  when a command of 5 s or more finished. Both clear when the terminal is on screen. The echo of what you typed and
+  prompt redraws after a resize don't count.
+- **Even layouts:** rows are as tall as what they hold (no tiny stacked panes next to a half-empty row), and closing or
+  adding a terminal re-sizes only the parts around it; sizes you set elsewhere stay.
+- The top-right **side by side** button is one toggle, lit while side by side (it used to look on when it was off).
+- Documentation screenshots regenerated (files on the left, quick connect); the WSL address is redacted too.
 - **Quick connect:** the ⚡ button above the session list (or Ctrl+Shift+P) takes `user@host`, `user@host:port`, an IP
   or a pasted `ssh -p 2222 user@host` and connects at once, without a saved session. It is not listed, not reopened
   at start, and no password is stored for it; right-click its title bar › *Save as session…* keeps it.

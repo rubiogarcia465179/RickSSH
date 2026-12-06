@@ -417,3 +417,8 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .path-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 2px; }
 .path-dot[hidden] { display: none; }
 .qo-item.connect svg { color: var(--accent); }
+/* Background tabs: a dot for new output, a check when a long command finished. */
+.tab-alert { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.tab.alert-activity .tab-alert { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.tab.alert-done .tab-alert { color: var(--ok); }
+.tab.alert-activity .tab-title, .tab.alert-done .tab-title { color: var(--text); }

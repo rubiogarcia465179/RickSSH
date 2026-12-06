@@ -25,6 +25,19 @@ export function leaves(t: Tile | null): string[] {
 /** Terminals in the layout (empty slots left out). */
 export const tileViews = (t: Tile | null) => leaves(t).filter((k) => !isEmptySlot(k));
 
+/** Takes a leaf out and re-sizes the parts around the gap, so no terminal sits next to empty space. */
+export function removeBalanced(t: Tile | null, key: string): Tile | null {
+  const sibling = (n: Tile | null): Tile | null => {
+    if (!n || n.t === 'leaf') return null;
+    if (n.a.t === 'leaf' && n.a.key === key) return n.b;
+    if (n.b.t === 'leaf' && n.b.key === key) return n.a;
+    return sibling(n.a) ?? sibling(n.b);
+  };
+  const near = sibling(t);
+  const out = removeLeaf(t, key);
+  return t && out && near ? resized(t, out) : out;
+}
+
 /** Takes a leaf out; its sibling takes the freed space. */
 export function removeLeaf(t: Tile | null, key: string): Tile | null {
   if (!t) return null;
@@ -115,7 +128,38 @@ export function even(dir: 'row' | 'col', parts: Tile[]): Tile {
  */
 export function fromGroups(rows: { rows: string[][] }[][]): Tile | null {
   if (rows.length === 0) return null;
-  return even('col', rows.map((row) => even('row', row.map((g) => even('col', g.rows.map((r) => even('row', r.map(leaf))))))));
+  return balance(even('col', rows.map((row) => even('row', row.map((g) => even('col', g.rows.map((r) => even('row', r.map(leaf)))))))));
+}
+
+/** How many terminals a part holds across <paramref name="dir"/> (side by side for 'row'). */
+function across(t: Tile, dir: 'row' | 'col'): number {
+  if (t.t === 'leaf') return 1;
+  return t.dir === dir ? across(t.a, dir) + across(t.b, dir) : Math.max(across(t.a, dir), across(t.b, dir));
+}
+
+/**
+ * Sizes every split by what it holds, so each terminal gets a similar share: a row with two
+ * stacked terminals is taller than a row with one.
+ */
+export function balance(t: Tile): Tile {
+  if (t.t === 'leaf') return t;
+  const a = balance(t.a), b = balance(t.b);
+  const wa = across(a, t.dir), wb = across(b, t.dir);
+  return { ...t, a, b, ratio: wa / (wa + wb) };
+}
+
+/**
+ * After a terminal was added to or taken out of <paramref name="before"/>: the splits whose
+ * contents changed in their direction are re-sized by what they hold now; every other split keeps
+ * the size you gave it.
+ */
+function resized(before: Tile, after: Tile): Tile {
+  if (before === after || before.t === 'leaf' || after.t === 'leaf' || before.dir !== after.dir) return after;
+  const a = after.a === before.a ? after.a : resized(before.a, after.a);
+  const b = after.b === before.b ? after.b : resized(before.b, after.b);
+  const wa = across(a, after.dir), wb = across(b, after.dir);
+  const same = wa === across(before.a, before.dir) && wb === across(before.b, before.dir);
+  return { ...after, a, b, ratio: same ? after.ratio : wa / (wa + wb) };
 }
 
 /** Where a leaf sits, in the units of <paramref name="w"/> x <paramref name="h"/>. */
@@ -155,5 +199,5 @@ export function insertNear(t: Tile | null, key: string, near: string | null | st
     if (pick) break;
   }
   pick ??= largest(all);
-  return replaceLeaf(t, pick.k, split(pick.dir, leaf(pick.k), leaf(key)));
+  return resized(t, replaceLeaf(t, pick.k, split(pick.dir, leaf(pick.k), leaf(key))));
 }

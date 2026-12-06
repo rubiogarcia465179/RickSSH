@@ -5,7 +5,7 @@
 - [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
 - [4. Connect](#4-connect)
 - [5. Many terminals: side by side, like windows](#5-many-terminals-side-by-side-like-windows)
-- [6. The files panel: Files, Sessions, Transfers](#6-the-files-panel-files-sessions-transfers)
+- [6. The left column: Sessions, Files, Transfers](#6-the-left-column-sessions-files-transfers)
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
 - [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
@@ -99,6 +99,9 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 - **Double-click** a session (or select it and press **Enter**).
 - **Quick open:** **Ctrl+Shift+P**, type a few letters, **Enter**. **Shift+Enter** opens it on a separate connection.
 - **Quick connect:** the ⚡ button above the session list (or **Ctrl+Shift+P**), type `user@host`, `user@host:2222` or paste an `ssh -p 2222 user@host` command, **Enter**. It connects without saving a session (no password is stored for it); right-click its title bar › **Save as session…** to keep it.
+
+![Quick connect: type user@host](screenshots/quick-connect.png)
+
 - **Drag a session onto the terminal area** to open it exactly there.
 - Right-click a folder › **Open all side by side** to open a whole environment at once.
 
@@ -122,9 +125,12 @@ From there, you decide:
 | Move a terminal | Drag its **title bar** or its **tab** onto another terminal. Before you let go, an outline shows where it lands: **an edge** gives that half, **a corner** that quarter, **the middle** takes that terminal's place (the one replaced stays open as a tab). |
 | Fill the space a corner left | The empty space offers the other open terminals (*Put a terminal here*) or *Open a saved session…*; its × gives the space back. |
 | Resize | Drag the gap between two terminals; double-click it to even them out. |
-| See one at a time | Double-click a title bar, **Ctrl+Shift+Enter** or **Ctrl+Shift+D**: the terminal is maximized, the tabs switch between terminals. Again to go back to side by side. |
+| See one at a time | Double-click a title bar, **Ctrl+Shift+Enter**, **Ctrl+Shift+D**, or the side-by-side button at the top right (lit while side by side): the terminal is maximized, the tabs switch between terminals. Again to go back to side by side. |
 | Put one away | Right-click its title bar › **Minimize**. It stays open as a tab (in italics); click the tab to bring it back to the same place. |
 | Go back to the automatic arrangement | **Arrange by server** (grid button at the top right, shown once you have moved something) or **Ctrl+Shift+L**. |
+
+**Terminals you can't see tell you when something happens:** a dot on the tab means new output; a ✓ means a command
+that ran 5 seconds or more has finished (with a short notice). Both go away when you look at it.
 
 Once you move or resize something, that session tab keeps **your** layout: new terminals open beside a terminal on the
 same server (or beside the one you opened them from), never squeezing a terminal smaller than about 45 columns.
@@ -153,6 +159,8 @@ the terminal keeps the whole right side. Three tabs at the top of the column:
 | **Transfers** | Uploads and downloads in progress (with cancel) and the recent ones. A badge counts running transfers. |
 
 **Ctrl+B** switches between Sessions and Files. Drag the column's right edge to resize it (double-click to reset).
+
+![One session: its files on the left, following the terminal](screenshots/files.png)
 
 **Working with files:**
 

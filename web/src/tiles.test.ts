@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { even, fromGroups, insertNear, isEmptySlot, leaf, leafRect, leaves, prune, removeLeaf, signature, snap, tileViews, zoneAt, zoneRect } from './tiles';
+import { balance, even, fromGroups, insertNear, removeBalanced, isEmptySlot, leaf, leafRect, leaves, prune, removeLeaf, signature, snap, tileViews, zoneAt, zoneRect } from './tiles';
 
 describe('snap', () => {
   it('edges put the dragged terminal side by side with the target', () => {
@@ -87,5 +87,20 @@ describe('automatic arrangement', () => {
   it('an explicit neighbour wins, even when small', () => {
     const t = { t: 'split', dir: 'row', a: leaf('a'), b: leaf('b'), ratio: 0.25 } as const;
     expect(signature(insertNear(t, 'c', 'a', 1600, 300, undefined, true))).toBe('row(row(a,c),b)');
+  });
+  it('rows are as tall as what they hold: no tiny panes next to empty space', () => {
+    // Two stacked terminals in the first row, one in the second: the first row gets 2/3.
+    const t = fromGroups([[{ rows: [['a'], ['b']] }, { rows: [['c']] }], [{ rows: [['d']] }]])!;
+    expect(leafRect(t, 'a')!.h).toBeCloseTo(1 / 3);
+    expect(leafRect(t, 'd')!.h).toBeCloseTo(1 / 3);
+  });
+  it('closing a terminal re-sizes only around the gap', () => {
+    // row(a, col(b, c, d)) with a custom 0.3 for a; closing c gives b and d halves, a keeps 0.3.
+    const t = { t: 'split', dir: 'row', ratio: 0.3, a: leaf('a'), b: even('col', [leaf('b'), leaf('c'), leaf('d')]) } as const;
+    const r = removeBalanced(t, 'c')!;
+    expect(signature(r)).toBe('row(a,col(b,d))');
+    expect(leafRect(r, 'a')!.w).toBeCloseTo(0.3);
+    expect(leafRect(r, 'b')!.h).toBeCloseTo(0.5);
+    expect(balance(leaf('a'))).toEqual(leaf('a'));
   });
 });

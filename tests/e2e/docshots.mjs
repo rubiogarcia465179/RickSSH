@@ -1,7 +1,8 @@
 // Documentation screenshots (docs/screenshots). Run through tests/e2e/docshots.sh, one phase per app launch.
 // Usage: node docshots.mjs <phase> <outDir>. Phases: split, trust, panel, themes, termthemes.
-// Personal data never reaches the pictures: before each shot, the local user name and the test-server folder
-// are replaced in the window's text by the demo identity ("admin", /home/admin) that the demo prompt already uses.
+// Personal data never reaches the pictures: before each shot, the local user name, the test-server folder and
+// this machine's WSL address are replaced in the window's text by the demo identity ("admin", /home/admin,
+// 10.0.0.12) that the demo prompt already uses.
 import fs from 'node:fs';
 const [,, phase, out] = process.argv;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,9 +15,9 @@ const js = async (e) => { const r = await cdp('Runtime.evaluate', { expression: 
 const until = async (e, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await js(e)) return; await sleep(50); } throw new Error('timeout ' + e); };
 
 const redact = () => js(`(() => {
-  const user = ${JSON.stringify(process.env.RICKSSH_SHOT_USER ?? '')}, dir = ${JSON.stringify(process.env.RICKSSH_SHOT_DIR ?? '')};
+  const user = ${JSON.stringify(process.env.RICKSSH_SHOT_USER ?? '')}, dir = ${JSON.stringify(process.env.RICKSSH_SHOT_DIR ?? '')}, ip = ${JSON.stringify(process.env.RICKSSH_SHOT_IP ?? '')};
   const base = dir.split('/').pop();
-  const fix = (s) => { if (dir) s = s.split(dir).join('/home/admin').split('/' + base + '/').join('/admin/'); if (user) s = s.split(user).join('admin'); return s; };
+  const fix = (s) => { if (dir) s = s.split(dir).join('/home/admin').split('/' + base + '/').join('/admin/'); if (user) s = s.split(user).join('admin'); if (ip) s = s.split(ip).join('10.0.0.12'); return s; };
   // This PC's own addresses (top right): placeholders in the documentation.
   for (const ip of document.querySelectorAll('.my-ips .ip')) { const k = ip.querySelector('.ip-kind'); ip.replaceChildren(...(k ? [k] : []), '192.168.1.20'); }
   // Breadcrumbs: drop the test folder's own path segments so it reads / home / admin / demo-home.
@@ -66,9 +67,7 @@ if (phase === 'trust') {
   await js(`(() => { const i = document.querySelector('.multi-input input'); i.value = 'uptime -p'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); i.value = 'systemctl status nginx'; })()`); await sleep(900);
   await shot('multiexec');
   await js(`rickssh.toggleMultiExec()`);
-  await js(`(() => { const src = document.querySelectorAll('.split .pane')[3].querySelector('.pane-header'); const dst = document.querySelectorAll('.split .pane')[0]; const dt = new DataTransfer(); src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); const r = dst.getBoundingClientRect(); dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 10, clientY: r.top + r.height / 2 })); })()`);
-  await sleep(200); await shot('arrange');
-  await js(`document.querySelectorAll('.drop-before,.drop-after').forEach(e => e.classList.remove('drop-before', 'drop-after')); document.querySelectorAll('.pane.dragging').forEach(e => e.classList.remove('dragging')); rickssh.setSpace(null)`); await sleep(300);
+  await js(`document.querySelectorAll('.drop-before,.drop-after').forEach(e => e.classList.remove('drop-before', 'drop-after')); document.querySelectorAll('.pane.dragging').forEach(e => e.classList.remove('dragging')); rickssh.setSpace(null); rickssh.sftp.show(false)`); await sleep(300);
   await shot('tabs-all');
 }
 
@@ -76,14 +75,11 @@ if (phase === 'panel') {
   await autoTrust(); await js(`rickssh.setSpace('swork')`);
   await js(`rickssh.open('web1')`); await until(`rickssh.views[0]?.state === 'open'`); await sleep(1400);
   await js(`rickssh.views[0].term.input('clear; cd projects; ls -F\\r', true)`); await until(`document.querySelectorAll('.file-row').length > 0`); await sleep(900);
-  await js(`(() => { const r = [...document.querySelectorAll('.file-row.dir')].find(r => r.textContent.includes('web')); r?.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`); await sleep(300);
-  await shot('panel-single');
-  await js(`rickssh.setViewMode('split')`); for (const s of ['web2', 'api1', 'db1']) await js(`rickssh.open('${s}')`);
-  await until(`rickssh.views.length === 4 && rickssh.views.every(v => v.state === 'open')`); await sleep(1500);
-  await typeIn(['clear', 'clear; cd logs; tail -3 app.log', 'clear; cd backups; ls', 'clear; uptime -p']); await sleep(900);
-  await js(`rickssh.setActive(rickssh.views[2], true)`); await sleep(800); await shot('panel-split');
-  await js(`rickssh.sftp.setMode('sessions')`); await sleep(300); await shot('panel-sessions');
-  await js(`rickssh.toggleFiles()`); await sleep(400); await shot('panel-rail');
+  await shot('files');
+  // Quick connect: the ⚡ button above the session list, then user@host.
+  await js(`document.querySelector('.sidebar-header .icon-btn[title^="Quick connect"]').click()`); await until(`!!document.querySelector('.quick-open input')`);
+  await cdp('Input.insertText', { text: 'deploy@10.20.0.15' }); await sleep(300); await shot('quick-connect');
+  await js(`document.querySelector('.quick-open input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 }
 
 if (phase === 'themes') {
@@ -91,9 +87,9 @@ if (phase === 'themes') {
   await openAll(['web1', 'web2', 'api1']);
   await typeIn(['clear; cd projects; ls -F', 'clear; tail -4 logs/app.log', 'clear; echo deploy ok; ls backups']); await sleep(900);
   await js(`rickssh.setActive(rickssh.views[0], true)`); await sleep(500);
-  await settings('.theme-grid'); await pickTheme('theme-card', 'Daylight'); await sleep(400); await shot('settings-themes');
+  await settings('.theme-grid'); await pickTheme('theme-card', 'Daylight'); await sleep(400); await js(`document.querySelector('.theme-grid').scrollIntoView({ block: 'center' })`); await sleep(200); await shot('settings-themes');
   await footer('Save'); await sleep(500); await shot('theme-daylight');
-  await js(`document.querySelector('.sidebar-header .icon-btn[title^="Sorted"]').click()`); await sleep(200); await shot('sort-menu');
+  await js(`rickssh.sftp.show(false)`); await sleep(200); await js(`document.querySelector('.sidebar-header .icon-btn[title^="Sorted"]').click()`); await sleep(200); await shot('sort-menu');
   await js(`document.querySelector('.context-menu')?.remove()`);
   await settings('.theme-grid'); await pickTheme('theme-card', 'Midnight'); await footer('Save');
 }

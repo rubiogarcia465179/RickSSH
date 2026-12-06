@@ -7,7 +7,9 @@ TESTDIR="${RICKSSH_TEST_DIR:-$(pwd)/.test-sshd}"; REPO=$(pwd)
 WINTEMP="$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')"; B="$(wslpath -u "$WINTEMP")/rickssh-build"; W=$(wslpath -w $B)
 PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe; OUT=$B/out-win-arm64; SHOTS=$B/docshots-new
 mkdir -p $SHOTS; cp "$REPO/tests/e2e/docshots.mjs" $B/
-export RICKSSH_SHOT_USER="$(whoami)" RICKSSH_SHOT_DIR="$TESTDIR"; export WSLENV="RICKSSH_SHOT_USER:RICKSSH_SHOT_DIR${WSLENV:+:$WSLENV}"
+# The fixture's non-loopback host is this machine's WSL address: redacted too.
+SHOT_IP=$(python3 -c "import json,sys; print(next((s['host'] for s in json.load(open(sys.argv[1]))['sessions'] if s['host'] != '127.0.0.1'), ''))" $B/fixture-sessions.json)
+export RICKSSH_SHOT_USER="$(whoami)" RICKSSH_SHOT_DIR="$TESTDIR" RICKSSH_SHOT_IP="$SHOT_IP"; export WSLENV="RICKSSH_SHOT_USER:RICKSSH_SHOT_DIR:RICKSSH_SHOT_IP${WSLENV:+:$WSLENV}"
 for phase in ${@:-split trust panel themes termthemes}; do
   /mnt/c/Windows/System32/taskkill.exe /IM RickSSH.exe /T /F >/dev/null 2>&1; sleep 1
   # Fixture sessions, filed like a real setup: api-01 in Production, db-01 in Staging.

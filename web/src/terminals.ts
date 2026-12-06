@@ -33,6 +33,8 @@ export interface TermHooks {
   focus(view: TermView): void;
   contextMenu(view: TermView, e: MouseEvent): void;
   drop(view: TermView, data: DataTransfer): void;
+  /** The shell printed its prompt (OSC 7, from shell integration): the last command finished. */
+  prompt?(view: TermView): void;
   /** An image dragged out of a web page: a data: URL or an http(s) address. */
   dropImage(view: TermView, src: string): void;
   selectionChanged(view: TermView): void;
@@ -68,6 +70,12 @@ export class TermView {
   remoteTitle = '';
   cwd: string | null = null;
   selected = false;
+  /** Something happened while it was off screen: new output, or a long command finished. */
+  alert: '' | 'activity' | 'done' = '';
+  /** When Enter was last pressed (0: no command running). */
+  commandStart = 0;
+  /** Output until then is not news: the echo of what you typed, the prompt redrawn after a resize. */
+  quietUntil = 0;
   closedByUser = false;
   /** The last close was a lost connection (not `exit`), so the app may reconnect by itself. */
   lost = false;
@@ -167,6 +175,10 @@ export class TermView {
       setTimeout(() => this.frame.classList.remove('bell'), 200);
     });
     this.term.attachCustomKeyEventHandler((e) => hooks.key(this, e));
+    this.term.parser.registerOscHandler(7, () => {
+      hooks.prompt?.(this);
+      return false;
+    });
     // OSC 52: let remote programs (tmux, vim, ...) put text on the Windows clipboard.
     this.term.parser.registerOscHandler(52, (data) => {
       const b64 = data.slice(data.indexOf(';') + 1);
@@ -394,6 +406,7 @@ export class TermView {
     const key = `${cols}x${rows}`;
     if (!this.info || this.state !== 'open' || key === this.sentSize) return;
     this.sentSize = key;
+    this.quietUntil = performance.now() + 1500;
     sendResize(this.info.id, cols, rows);
   }
 

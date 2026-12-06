@@ -14,7 +14,7 @@ import { SftpPanel } from './ui/sftp';
 import { Sidebar } from './ui/sidebar';
 import { openTunnelsDialog } from './ui/tunnels';
 import { openQuickOpen } from './ui/quickOpen';
-import { fromGroups, insertNear, isEmptySlot, leaf, leaves, removeLeaf, replaceLeaf, signature as tileSignature, snap, tileViews, zoneAt, zoneRect, type Tile, type Zone } from './tiles';
+import { fromGroups, insertNear, isEmptySlot, leaf, leaves, removeBalanced, removeLeaf, replaceLeaf, signature as tileSignature, snap, tileViews, zoneAt, zoneRect, type Tile, type Zone } from './tiles';
 
 const SESSION_MIME = 'application/x-rickssh';
 
@@ -162,6 +162,7 @@ export class App {
         (this.early.get(id) ?? this.early.set(id, []).get(id)!).push(data);
       } else {
         view.write(data);
+        this.noteActivity(view);
       }
     });
     on('termClosed', ({ id, reason }) => {
@@ -473,16 +474,25 @@ export class App {
   private readonly hooks: TermHooks = {
     input: (view, data) => {
       if (!view.info) return;
+      const now = performance.now();
+      if (data.includes('\r')) view.commandStart = now;
+      view.quietUntil = Math.max(view.quietUntil, now + 400);
       this.typingIn = view;
       this.typingUntil = performance.now() + 50;
       if (this.broadcast && view.selected) {
-        const ids = this.views.filter((v) => v.selected && v.state === 'open' && v.info).map((v) => v.info!.id);
+        const targets = this.views.filter((v) => v.selected && v.state === 'open' && v.info);
+        for (const v of targets) {
+          v.quietUntil = Math.max(v.quietUntil, performance.now() + 400);
+          if (data.includes('\r')) v.commandStart = performance.now();
+        }
+        const ids = targets.map((v) => v.info!.id);
         sendInputMany(ids, data);
       } else {
         sendInput(view.info.id, data);
       }
     },
     key: (view, e) => this.terminalKey(view, e),
+    prompt: (view) => this.commandFinished(view),
     focus: (view) => this.setActive(view),
     contextMenu: (view, e) => this.terminalMenu(view, e),
     drop: (view, data) => {
@@ -530,6 +540,41 @@ export class App {
     } catch (e) {
       toast((e as Error).message, 'error', 7000);
     }
+  }
+
+  // ---------------------------------------------------------------- background tabs
+
+  /** Output in a terminal that is not on screen: a dot on its tab (prompt redraws after a resize excepted). */
+  private noteActivity(view: TermView): void {
+    if (view.alert || view.state !== 'open' || performance.now() < view.quietUntil || this.onScreen(view)) return;
+    view.alert = 'activity';
+    this.renderTabs();
+  }
+
+  /** A command of 5 s or more finished off screen: a check on its tab, and a short notice. */
+  private commandFinished(view: TermView): void {
+    const took = view.commandStart ? performance.now() - view.commandStart : 0;
+    view.commandStart = 0;
+    if (took < 5000 || this.onScreen(view)) return;
+    view.alert = 'done';
+    this.renderTabs();
+    toast(`${this.numberedTitle(view)}: command finished (${Math.round(took / 1000)} s)`, 'success');
+  }
+
+  private onScreen(view: TermView): boolean {
+    return this.spaceViews().includes(view) && this.panesOnScreen().includes(view);
+  }
+
+  /** What you can see is seen. */
+  private clearAlerts(): boolean {
+    let changed = false;
+    for (const v of this.panesOnScreen()) {
+      if (v.alert) {
+        v.alert = '';
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /** Terminals currently visible on screen (the layout side by side, otherwise the one shown). */
@@ -617,7 +662,7 @@ export class App {
     if (!this.manual.has(key)) return fromGroups(autoLayout(views.map((v) => ({ id: v.key, group: v.group })), w, hgt).rows);
     const alive = new Set(views.map((v) => v.key));
     let t = this.tiles.get(key) ?? null;
-    for (const k of tileViews(t)) if (!alive.has(k)) t = removeLeaf(t, k);
+    for (const k of tileViews(t)) if (!alive.has(k)) t = removeBalanced(t, k);
     for (const v of views) {
       const placed = tileViews(t);
       if (placed.includes(v.key)) continue;
@@ -1057,6 +1102,7 @@ export class App {
       else swap();
     } else this.workspace.dataset.mode = mode;
     this.animateNext = false;
+    if (this.clearAlerts()) this.renderTabs();
 
     for (const v of this.views) {
       v.ensureOpened(this.settings.renderer === 'webgl');
@@ -1105,7 +1151,7 @@ export class App {
         : null;
       const tab = h('div', {
         'data-key': v.key,
-        class: `tab ${v === this.active ? 'active' : ''} state-${v.state}${this.minimized.has(v.key) ? ' minimized' : ''}`,
+        class: `tab ${v === this.active ? 'active' : ''} state-${v.state}${this.minimized.has(v.key) ? ' minimized' : ''}${v.alert ? ' alert-' + v.alert : ''}`,
         role: 'tab',
         draggable: 'true',
         onDragstart: (e: DragEvent) => {
@@ -1145,6 +1191,7 @@ export class App {
         check,
         h('span', { class: 'dot', style: { background: groupColor(v.group) } }),
         h('span', { class: 'tab-title' }, this.numberedTitle(v)),
+        v.alert ? h('span', { class: 'tab-alert', title: v.alert === 'done' ? 'A command finished' : 'New output' }, v.alert === 'done' ? icon('check', 12) : null) : null,
         iconButton('close', 'Close tab', (e) => {
           e.stopPropagation();
           this.close(v);
@@ -1162,9 +1209,9 @@ export class App {
       this.tabTools.append(iconButton('grid', `Arrange by server (${sc.toggleFreeLayout})`, () => this.arrangeByServer()));
     }
     if (inSpace.length > 1) {
-      this.tabTools.append(this.viewMode === 'split'
-        ? iconButton('tabs', `One at a time (${sc.toggleSplit})`, () => this.setViewMode('tabs'))
-        : iconButton('split', `Side by side (${sc.toggleSplit})`, () => this.setViewMode('split'), 'on'));
+      // One toggle, lit while the terminals are side by side (like Multi-execution while it is open).
+      const split = this.viewMode === 'split';
+      this.tabTools.append(iconButton('split', split ? `Side by side: on. Click to show one at a time (${sc.toggleSplit})` : `Side by side (${sc.toggleSplit})`, () => this.setViewMode(split ? 'tabs' : 'split'), split ? 'on' : ''));
     }
     this.tabTools.append(
       iconButton('broadcast', `Multi-execution (${this.settings.shortcuts.toggleMultiExec})`, () => this.toggleMultiExec(), this.multiExecOpen ? 'on' : ''),
