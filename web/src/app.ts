@@ -42,6 +42,7 @@ export class App {
   private readonly early = new Map<string, string[]>();
   private readonly tabsEl = h('div', { class: 'tabs', role: 'tablist' });
   private readonly tabTools = h('div', { class: 'tab-tools' });
+  private readonly emptyActions = h('div', { class: 'empty-actions' });
   private readonly ipsEl = h('button', { class: 'my-ips', title: "This PC's IP addresses (click for all, and to copy)" });
   private addresses: LocalAddress[] = [];
   private publicIp: string | null = null;
@@ -98,7 +99,7 @@ export class App {
       h('div', { class: 'empty-card' },
         h('h1', {}, 'No open connections'),
         h('p', {}, 'Double-click a saved session to connect, or create one.'),
-        h('button', { class: 'btn primary', onClick: () => void this.newSession() }, 'New session'),
+        this.emptyActions,
         h('p', { class: 'hint' }, 'Tip: right-click a folder and choose "Open all side by side".')));
 
     this.workspace.append(this.parking, this.stage, this.snapPreview);
@@ -1061,16 +1062,25 @@ export class App {
     let build: () => HTMLElement;
     const tree = shown.length && this.viewMode === 'split' ? this.currentTree() : null;
     this.renderedTree = tree;
-    const emptyCard = (text: string) => () => {
+    const emptyCard = (text: string, actions = false) => () => {
       const sub = this.empty.querySelector('p');
       if (sub) sub.textContent = text;
+      // The first screen: the three ways in. Import only while there is nothing to import into yet.
+      const first = this.doc.sessions.length === 0;
+      this.emptyActions.replaceChildren(...(actions ? [
+        h('button', { class: 'btn primary', onClick: () => void this.newSession() }, 'New session'),
+        h('button', { class: 'btn plain', onClick: () => this.quickOpen(null) }, icon('bolt', 14), ' Quick connect'),
+        first ? h('button', { class: 'btn plain', onClick: () => void this.sidebar.importMobaXterm() }, 'Import from MobaXterm') : null,
+      ].filter((x): x is HTMLButtonElement => !!x) : []));
+      const hint = this.empty.querySelector('.hint') as HTMLElement | null;
+      if (hint) hint.hidden = first || !actions;
       return this.empty;
     };
 
     if (shown.length === 0) {
-      signature = 'empty:' + (this.settings.activeSpace ?? '');
+      signature = 'empty:' + (this.settings.activeSpace ?? '') + (this.doc.sessions.length ? '' : ':first');
       const spaceName = this.doc.spaces.find((s) => s.id === this.settings.activeSpace)?.name;
-      build = emptyCard(spaceName ? `In "${spaceName}": double-click a saved session to connect.` : 'Double-click a saved session to connect, or create one.');
+      build = emptyCard(this.doc.sessions.length === 0 ? 'Connect to a server to begin.' : spaceName ? `In "${spaceName}": double-click a saved session to connect.` : 'Double-click a saved session to connect, or create one.', true);
     } else if (this.viewMode === 'split' && !tree) {
       signature = 'minimized:' + this.tileKey;
       build = emptyCard('Every terminal is minimized. Click a tab to bring it back.');
@@ -1318,7 +1328,7 @@ export class App {
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');
     if (running.length) {
       const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
-      this.status.append(h('span', { class: 'status-xfer' }, icon('upload', 12), `${running.length} transfer(s) · ${formatBytes(speed)}/s`));
+      this.status.append(h('span', { class: 'status-xfer', title: 'Show them (bottom of Files)', onClick: () => this.sftp.show(true, 'files') }, icon('upload', 12), `${running.length} transfer(s) · ${formatBytes(speed)}/s`));
     }
   }
 

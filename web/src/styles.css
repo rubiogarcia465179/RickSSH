@@ -316,8 +316,6 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .crumb:hover { color: var(--text); background: var(--bg-3); }
 .crumb.current { color: var(--text); font-weight: 600; }
 .crumb-sep { color: var(--line); flex: none; }
-.transfers-view .transfers { border-top: 0; max-height: none; flex: 1; }
-.transfers-view .transfers:empty { display: block; }
 .icon-btn.dim { opacity: 0.4; }
 
 /* Status bar: the least important details give way first. */
@@ -422,3 +420,9 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .tab.alert-activity .tab-alert { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .tab.alert-done .tab-alert { color: var(--ok); }
 .tab.alert-activity .tab-title, .tab.alert-done .tab-title { color: var(--text); }
+.status-xfer { cursor: pointer; }
+.editor-nav-col { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 10px; }
+.editor-nav-col .editor-nav { border-right: 0; padding-right: 0; flex: 1; }
+.settings-version { font-size: 11px; padding: 6px 10px; }
+.empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+.empty-actions:empty { display: none; }

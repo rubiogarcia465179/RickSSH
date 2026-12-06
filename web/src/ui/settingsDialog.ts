@@ -349,7 +349,9 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
   }
   render();
 
-  const r = await modal(`Settings · RickSSH ${app.version}`, h('div', { class: 'editor' }, nav, h('div', { class: 'editor-main' }, page)), [
+  // The name is in the window title already; the version sits quietly under the pages.
+  const navCol = h('div', { class: 'editor-nav-col' }, nav, h('div', { class: 'settings-version muted' }, `Version ${app.version}`));
+  const r = await modal('Settings', h('div', { class: 'editor' }, navCol, h('div', { class: 'editor-main' }, page)), [
     { label: 'Defaults', onClick: () => {
       Object.assign(s, structuredClone(DEFAULT_SETTINGS), { openProfiles: s.openProfiles, viewMode: s.viewMode, customThemes: s.customThemes, customTerminalThemes: s.customTerminalThemes });
       editing = null;

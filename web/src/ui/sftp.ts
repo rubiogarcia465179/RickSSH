@@ -10,18 +10,17 @@ const quote = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
 const join = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : dir + '/' + name);
 const parent = (p: string) => (p === '/' ? '/' : p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/');
 
-export type PanelMode = 'files' | 'sessions' | 'transfers';
+export type PanelMode = 'files' | 'sessions';
 
 /**
- * The left column while connected, like MobaXterm. Tabs on top: Sessions (the session list
- * itself, shown when this panel is hidden), Files and Transfers.
- * - Files: the files of the selected terminal's server, following its current folder; click a
- *   terminal to see its files. Each terminal keeps its own folder.
- * - Transfers: uploads and downloads, running and recent.
+ * The left column while connected, like MobaXterm. Two tabs on top: Sessions (the session list
+ * itself, shown when this panel is hidden) and Files: the files of the selected terminal's
+ * server, following its current folder; click a terminal to see its files. Each terminal keeps
+ * its own folder. Uploads and downloads show at the bottom of Files only while there are some.
  */
 export class SftpPanel {
   readonly el = h('section', { class: 'sftp', hidden: true, 'aria-label': 'Files' });
-  /** Sessions / Files / Transfers on top of the left column. */
+  /** Sessions / Files on top of the left column. */
   readonly leftBar = h('div', { class: 'panel-modes left-modes', role: 'tablist', hidden: true });
   visible = false;
   mode: PanelMode = 'files';
@@ -38,16 +37,17 @@ export class SftpPanel {
   private error = '';
   /** Remembered folder per terminal, also used as the fallback target for drops and pastes. */
   private readonly dirs = new Map<string, string>();
-  private readonly history: TransferProgress[] = [];
+  /** Failed transfers stay listed until dismissed (finished ones go after a few seconds). */
+  private readonly failed: TransferProgress[] = [];
 
   private readonly filesView = h('div', { class: 'panel-view files-view' });
-  private readonly transfersView = h('div', { class: 'panel-view transfers-view' });
   /** Whose files these are: the server's colour, like its tab and title bar (name in the tooltip). */
   private readonly serverDot = h('span', { class: 'dot path-dot' });
   private readonly crumbs = h('div', { class: 'crumbs', title: 'Click a folder to go there · click empty space to type a path' });
   private readonly pathInput = h('input', { class: 'input mono path', spellcheck: 'false', hidden: true });
   private readonly list = h('div', { class: 'file-list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true' });
   private readonly transfersEl = h('div', { class: 'transfers' });
+  private crumbsToken = 0;
 
   constructor(private readonly app: App) {
     this.hiddenBtn = iconButton('eye', 'Show hidden files (Ctrl+H)', () => this.toggleHidden(), this.app.settings.showHidden ? 'on' : '');
@@ -74,11 +74,10 @@ export class SftpPanel {
         h('span', { class: 'spacer' }),
         h('label', { class: 'check mini', title: "Follow the terminal's current folder (cd in the terminal, the files follow)" }, followBox, 'Follow')),
       h('div', { class: 'sftp-path' }, this.serverDot, this.crumbs, this.pathInput),
-      this.list);
+      this.list,
+      this.transfersEl);
 
-    this.transfersView.append(this.transfersEl);
-
-    this.el.append(this.filesView, this.transfersView);
+    this.el.append(this.filesView);
 
     this.list.addEventListener('keydown', (e) => this.onKey(e));
     this.list.addEventListener('dragover', (e) => {
@@ -165,17 +164,14 @@ export class SftpPanel {
       class: 'panel-mode' + (on ? ' on' : ''),
       role: 'tab',
       'aria-selected': String(on),
-      title: mode === 'transfers' ? undefined : `${label} (${this.app.settings.shortcuts.toggleSftp} switches)`,
+      title: `${label} (${this.app.settings.shortcuts.toggleSftp} switches)`,
       onClick: () => (mode === 'sessions' ? this.show(false) : this.show(true, mode)),
-    }, icon(ic, 14), h('span', {}, label), badge ? h('span', { class: 'badge-count' }, String(badge)) : null);
+    }, icon(ic, 14), h('span', {}, label), badge ? h('span', { class: 'badge-count', title: `${badge} transfer(s) running` }, String(badge)) : null);
     this.leftBar.replaceChildren(
       leftTab('sessions', 'server', 'Sessions', !this.visible),
-      leftTab('files', 'folder', 'Files', this.visible && this.mode === 'files'),
-      leftTab('transfers', 'upload', 'Transfers', this.visible && this.mode === 'transfers', running));
+      leftTab('files', 'folder', 'Files', this.visible, running));
     this.leftBar.hidden = this.app.views.length === 0;
-    this.filesView.hidden = this.mode !== 'files';
-    this.transfersView.hidden = this.mode !== 'transfers';
-    if (this.mode === 'transfers') this.renderTransfers();
+    this.renderTransfers();
   }
 
   // ---------------------------------------------------------------- which terminal the files belong to
@@ -271,21 +267,27 @@ export class SftpPanel {
     clear(this.crumbs);
     if (!this.path) return;
     const parts = this.path.split('/').filter(Boolean);
-    const go = (p: string) => h('button', { class: 'crumb', onClick: () => void this.navigate(p) });
-    const root = go('/');
-    root.textContent = '/';
-    this.crumbs.append(root);
-    let acc = '';
-    parts.forEach((part, i) => {
-      acc += '/' + part;
-      const b = go(acc);
-      b.textContent = part;
-      if (i === parts.length - 1) b.classList.add('current');
-      if (i > 0) this.crumbs.append(h('span', { class: 'crumb-sep' }, '/'));
-      this.crumbs.append(b);
+    const paths = parts.map((_, i) => '/' + parts.slice(0, i + 1).join('/'));
+    const go = (p: string, label: string, title?: string) => h('button', { class: 'crumb', title, onClick: () => void this.navigate(p) }, label);
+    // Long paths lose whole folders from the left ("… / demo-home / projects"), never half a name.
+    const draw = (skip: number) => {
+      clear(this.crumbs);
+      this.crumbs.append(skip ? go(paths[skip - 1], '…', paths[skip - 1]) : go('/', '/'));
+      for (let i = skip; i < parts.length; i++) {
+        if (i > skip || skip) this.crumbs.append(h('span', { class: 'crumb-sep' }, '/'));
+        const b = go(paths[i], parts[i]);
+        if (i === parts.length - 1) b.classList.add('current');
+        this.crumbs.append(b);
+      }
+    };
+    draw(0);
+    const token = ++this.crumbsToken;
+    requestAnimationFrame(() => {
+      // A newer folder may have been drawn meanwhile; not on screen: drawn again when shown.
+      if (token !== this.crumbsToken || !this.crumbs.clientWidth) return;
+      for (let skip = 1; skip < parts.length && this.crumbs.scrollWidth > this.crumbs.clientWidth; skip++) draw(skip);
+      this.crumbs.scrollLeft = this.crumbs.scrollWidth;
     });
-    // Long paths: keep the end (where you are) in view.
-    requestAnimationFrame(() => (this.crumbs.scrollLeft = this.crumbs.scrollWidth));
   }
 
   private render(): void {
@@ -338,21 +340,21 @@ export class SftpPanel {
 
 
 
-  // ---------------------------------------------------------------- transfers view
+  // ---------------------------------------------------------------- transfers (bottom of Files)
 
   noteTransfer(p: TransferProgress): void {
-    if (p.state !== 'running' && !this.history.some((h) => h.id === p.id)) {
-      this.history.unshift(p);
-      this.history.length = Math.min(this.history.length, 50);
+    if (p.state === 'failed' && !this.failed.some((x) => x.id === p.id)) {
+      this.failed.unshift(p);
+      this.failed.length = Math.min(this.failed.length, 20);
     }
     this.renderChrome();
   }
 
+  /** Running and just-finished transfers, and failed ones until dismissed; nothing otherwise. */
   renderTransfers(): void {
     clear(this.transfersEl);
-    const running = [...this.app.transfers.values()].filter((t) => t.state === 'running');
-    const items = [...running, ...this.history.filter((x) => !running.some((r) => r.id === x.id))];
-    if (items.length === 0) this.transfersEl.append(h('div', { class: 'file-empty' }, 'No transfers yet. Drop files on a terminal or on the file list to upload them.'));
+    const live = [...this.app.transfers.values()].filter((t) => t.state !== 'failed');
+    const items = [...live, ...this.failed];
     for (const t of items) {
       const pct = t.bytesTotal ? Math.round((t.bytesDone / t.bytesTotal) * 100) : t.state === 'done' ? 100 : 0;
       this.transfersEl.append(h('div', { class: 'xfer ' + t.state, title: t.destination },
@@ -360,13 +362,11 @@ export class SftpPanel {
         h('span', { class: 'xfer-label' }, t.label),
         h('span', { class: 'xfer-bar' }, h('span', { style: { width: pct + '%' } })),
         h('span', { class: 'xfer-info' }, t.state === 'running' ? `${pct}% · ${formatBytes(t.bytesPerSecond)}/s` : t.state === 'failed' ? 'failed' : formatBytes(t.bytesTotal)),
-        t.state === 'running' ? iconButton('close', 'Cancel', () => void rpc('xfer.cancel', { id: t.id })) : h('span')));
-    }
-    if (this.history.length) {
-      this.transfersEl.append(h('div', { class: 'panel-footer' }, h('button', { class: 'btn plain small', onClick: () => {
-        this.history.length = 0;
-        this.renderTransfers();
-      } }, 'Clear finished')));
+        t.state === 'running' ? iconButton('close', 'Cancel', () => void rpc('xfer.cancel', { id: t.id }))
+          : t.state === 'failed' ? iconButton('close', 'Dismiss', () => {
+            this.failed.splice(this.failed.indexOf(t), 1);
+            this.renderTransfers();
+          }) : h('span')));
     }
   }
 

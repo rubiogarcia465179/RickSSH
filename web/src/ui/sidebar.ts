@@ -202,9 +202,8 @@ export class Sidebar {
       const name = this.app.doc.spaces.find((s) => s.id === space)?.name;
       this.tree.append(h('div', { class: 'tree-empty' },
         h('p', {}, this.filter ? 'No matching sessions.' : name ? `No sessions in "${name}" yet. Create one, or drag sessions onto this tab.` : 'No saved sessions yet.'),
-        this.filter ? null : h('button', { class: 'btn primary small', onClick: () => void this.app.newSession() }, 'New session'),
-        this.filter || name ? null : h('button', { class: 'btn plain small', onClick: () => void this.importMobaXterm() }, 'Import from MobaXterm'),
-        this.filter || name ? null : h('button', { class: 'btn plain small', onClick: () => void this.importSshConfig() }, 'Import ~/.ssh/config')));
+        // First launch: the big card in the middle has the buttons; they are not repeated here.
+        this.filter || (!name && this.app.views.length === 0) ? null : h('button', { class: 'btn primary small', onClick: () => void this.app.newSession() }, 'New session')));
     }
   }
 
@@ -582,7 +581,7 @@ export class Sidebar {
     toast(n ? `Imported ${n} host(s) from ~/.ssh/config.` : 'No hosts found in ~/.ssh/config.');
   }
 
-  private async importMobaXterm(): Promise<void> {
+  async importMobaXterm(): Promise<void> {
     toast(await importMobaXterm());
   }
 

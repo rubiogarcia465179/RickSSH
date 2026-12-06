@@ -5,7 +5,7 @@
 - [3. Organize sessions: tabs and folders](#3-organize-sessions-tabs-and-folders)
 - [4. Connect](#4-connect)
 - [5. Many terminals: side by side, like windows](#5-many-terminals-side-by-side-like-windows)
-- [6. The left column: Sessions, Files, Transfers](#6-the-left-column-sessions-files-transfers)
+- [6. The left column: Sessions and Files](#6-the-left-column-sessions-and-files)
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
 - [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
@@ -54,6 +54,8 @@ Optional menu entry: create `~/.local/share/applications/rickssh.desktop` with `
 Building from source instead: see the [README](../README.md#get-it).
 
 ## 2. First start: your first session
+
+The first screen offers three ways in: **New session**, **⚡ Quick connect** (type `user@host` and go, nothing saved) and **Import from MobaXterm** (your saved sessions and folders).
 
 ![The session editor](screenshots/editor.png)
 
@@ -147,16 +149,17 @@ A title bar shows only the server and the folder, plus × to close. Everything e
 (duplicate, open another session, files, tunnels, VS Code, rename, maximize, minimize, reconnect). Drag **tabs** in the
 tab bar to reorder them; **Ctrl+Tab** / **Alt+Shift+→** move between tabs / terminals.
 
-## 6. The left column: Sessions, Files, Transfers
+## 6. The left column: Sessions and Files
 
 **Like MobaXterm:** once you are connected, the left column shows that server's files instead of the session list, so
-the terminal keeps the whole right side. Three tabs at the top of the column:
+the terminal keeps the whole right side. Two tabs at the top of the column:
 
 | Tab | What it shows |
 |---|---|
 | **Sessions** | Your saved sessions (the session list). |
 | **Files** (when a session is open) | The files of the selected terminal's server, **following your `cd`** (untick *Follow* to browse freely). The coloured dot at the start of the path is that server's colour; click another terminal to see its files. Each terminal remembers its own folder. |
-| **Transfers** | Uploads and downloads in progress (with cancel) and the recent ones. A badge counts running transfers. |
+
+**Uploads and downloads** show at the bottom of Files while they run (with cancel); a failed one stays until you dismiss it. The Files tab counts running transfers, and so does the status bar (click it to see them).
 
 **Ctrl+B** switches between Sessions and Files. Drag the column's right edge to resize it (double-click to reset).
 
@@ -188,7 +191,7 @@ the terminal keeps the whole right side. Three tabs at the top of the column:
 
 ![Multi-execution](screenshots/multiexec.png)
 
-**Ctrl+Shift+M** (or the broadcast button) opens multi-execution. Tick terminals in the tab bar, or use *All*, *None*, or a server chip; type a command and press **Enter** to run it on all of them. **Broadcast typing** mirrors everything you type in a selected terminal to the others (useful for editing the same file on several servers). Ctrl+C in the empty command box sends Ctrl+C to all.
+**Ctrl+Shift+M** (or the broadcast button) opens multi-execution. Tick terminals in the tab bar, click a server chip, or click *N of M selected* to select all (again: none); type a command and press **Enter** to run it on all of them. **Broadcast typing** mirrors everything you type in a selected terminal to the others (useful for editing the same file on several servers). Ctrl+C in the empty command box sends Ctrl+C to all.
 
 ## 9. Open the folder in VS Code
 

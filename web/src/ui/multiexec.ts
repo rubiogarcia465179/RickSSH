@@ -59,9 +59,8 @@ export class MultiExecBar {
     this.el.append(
       h('div', { class: 'multi-top' },
         h('strong', {}, 'Multi-execution'),
-        h('span', { class: 'muted' }, `${count} of ${views.length} selected`),
-        h('button', { class: 'chip', onClick: () => selectWhere(() => true) }, 'All'),
-        h('button', { class: 'chip', onClick: () => selectWhere(() => false) }, 'None'),
+        // The count is the select-all switch; the tab checkboxes pick single terminals.
+        h('button', { class: 'chip count', title: count === views.length ? 'Select none' : 'Select all', onClick: () => selectWhere(() => count !== views.length) }, `${count} of ${views.length} selected`),
         ...groups.map((g) => h('button', { class: 'chip', title: 'Select only this host', onClick: () => selectWhere((x) => x === g) }, h('span', { class: 'dot', style: { background: groupColor(g) } }), g)),
         h('span', { class: 'spacer' }),
         h('label', { class: 'check' + (this.app.broadcast ? ' on' : ''), title: 'Keys typed in a selected terminal are sent to all selected terminals' },

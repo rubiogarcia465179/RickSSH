@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- **Design pass (said no to more):**
+  - **No Transfers tab:** uploads and downloads show at the bottom of Files while they run; a failed one stays until
+    dismissed. The Files tab and the status bar count running transfers.
+  - **Settings** is titled just *Settings* (the name is in the window title); the version sits under the pages.
+  - **First screen:** *New session*, *⚡ Quick connect* and *Import from MobaXterm* (the sidebar no longer repeats them).
+  - **Quick open** help shortened to *Enter open · Esc close*.
+  - **Multi-execution:** *All*/*None* are gone; click *N of M selected* to select all or none.
+  - **Files path bar** drops whole folders from the left (*… / demo-home / projects*) instead of cutting a name.
 - **Background tabs tell you when something happens:** a dot on the tab for new output, a ✓ (and a short notice)
   when a command of 5 s or more finished. Both clear when the terminal is on screen. The echo of what you typed and
   prompt redraws after a resize don't count.

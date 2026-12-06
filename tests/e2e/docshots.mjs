@@ -25,6 +25,9 @@ const redact = () => js(`(() => {
     const segs = dir.split('/').filter(Boolean), crumbs = [...c.querySelectorAll('.crumb')], k = crumbs.findIndex((b) => b.textContent === segs[0]);
     if (k >= 0 && segs.every((s, i) => crumbs[k + i]?.textContent === s))
       for (const b of crumbs.slice(k + 2, k + segs.length)) { b.previousElementSibling?.classList.contains('crumb-sep') && b.previousElementSibling.remove(); b.remove(); }
+    // A long path starts with "…": the test folder's name reads as the demo user's home.
+    for (const b of crumbs) if (b.textContent === base) b.textContent = 'admin';
+    for (const b of crumbs) if (b.title) b.title = fix(b.title);
   }
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) { const t = fix(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }

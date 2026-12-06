@@ -15,7 +15,7 @@ export function looksLikeTarget(q: string): boolean {
  */
 export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, near?: { after: import('../terminals').TermView }, onCancel?: () => void): void {
   document.querySelector('.quick-open')?.remove();
-  const input = h('input', { class: 'input', placeholder: 'Search saved sessions, or type user@host to connect…', spellcheck: 'false' });
+  const input = h('input', { class: 'input', placeholder: 'Search sessions, or type user@host', spellcheck: 'false', title: 'Shift+Enter opens a saved session on a new connection' });
   const list = h('div', { class: 'qo-list', role: 'listbox' });
   type Item = { kind: 'session'; s: Profile } | { kind: 'connect'; target: string };
   let items: Item[] = [];
@@ -98,7 +98,7 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     render();
   });
   const overlay = h('div', { class: 'quick-open', onMousedown: (e: MouseEvent) => e.target === overlay && close() },
-    h('div', { class: 'qo-box' }, input, list, h('div', { class: 'qo-hint' }, 'Enter open · Shift+Enter on a new connection · user@host connects without saving · Esc close')));
+    h('div', { class: 'qo-box' }, input, list, h('div', { class: 'qo-hint' }, 'Enter open · Esc close')));
   document.body.append(overlay);
   render();
   input.focus();
