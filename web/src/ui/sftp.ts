@@ -81,6 +81,7 @@ export class SftpPanel {
         iconButton('home', 'Home folder', () => void this.navigate('~')),
         iconButton('refresh', 'Refresh', () => void this.refresh()),
         iconButton('folderPlus', 'New folder', () => void this.mkdir()),
+        iconButton('filePlus', 'New file', () => void this.newFile()),
         iconButton('upload', 'Upload files…', () => void this.uploadDialog()),
         this.hiddenBtn,
         h('span', { class: 'spacer' }),
@@ -127,6 +128,7 @@ export class SftpPanel {
       contextMenu(e.clientX, e.clientY, [
         { label: this.pasteLabel(), hint: 'Ctrl+V', disabled: !this.clip || !this.path, action: () => void this.paste(this.path!) },
         { label: 'New folder…', action: () => void this.mkdir() },
+        { label: 'New file…', action: () => void this.newFile() },
         { label: 'Refresh', action: () => void this.refresh() },
       ]);
     });
@@ -522,6 +524,25 @@ export class SftpPanel {
     await this.refresh();
   }
 
+  /** An empty file in the folder shown; it is selected, so a double-click edits it. */
+  private async newFile(): Promise<void> {
+    if (!this.view?.info || !this.path) return;
+    const name = (await promptDialog('New file', 'File name'))?.trim();
+    if (!name) return;
+    const path = join(this.path, name);
+    let ok = false;
+    await this.safe(async () => {
+      await rpc('sftp.newfile', { term: this.view!.info!.id, path });
+      ok = true;
+    });
+    await this.refresh();
+    if (ok) {
+      this.selected.clear();
+      this.selected.add(path);
+      this.render();
+    }
+  }
+
   private async rename(e: RemoteEntry): Promise<void> {
     const name = await promptDialog('Rename', 'New name', e.name);
     if (!name?.trim() || name === e.name || !this.view?.info) return;
@@ -533,7 +554,15 @@ export class SftpPanel {
     if (!this.view?.info || items.length === 0) return;
     const what = items.length === 1 ? `"${items[0].name}"${items[0].isDirectory ? ' and everything in it' : ''}` : `${items.length} items`;
     if (!(await confirmDialog('Delete on server', `Permanently delete ${what}?`, 'Delete', true))) return;
-    await this.safe(() => rpc('sftp.delete', { term: this.view!.info!.id, paths: items.map((i) => i.path) }));
+    // Something to see while a big folder goes.
+    const slow = setTimeout(() => toast(`Deleting ${what}…`, 'info', 60_000), 500);
+    let ok = false;
+    await this.safe(async () => {
+      await rpc('sftp.delete', { term: this.view!.info!.id, paths: items.map((i) => i.path) });
+      ok = true;
+    });
+    clearTimeout(slow);
+    if (ok) toast(`Deleted ${what}`, 'success');
     await this.refresh();
   }
 

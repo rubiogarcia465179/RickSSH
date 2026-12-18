@@ -90,6 +90,25 @@ if (uploadPath is not null)
     tm.Upload(upConn, [uploadPath], "/tmp/rickssh-upload-test");
     var r = await fin.Task;
     Console.WriteLine($"state={r.State} files={r.FilesDone}/{r.FilesTotal} bytes={r.BytesDone}/{r.BytesTotal} secs={sw.Elapsed.TotalSeconds:F1} error={r.Error}");
+    // New file: made once, refused the second time.
+    await RemoteFs.CreateFileAsync(upConn, "/tmp/rickssh-upload-test/new.txt");
+    string again;
+    try
+    {
+        await RemoteFs.CreateFileAsync(upConn, "/tmp/rickssh-upload-test/new.txt");
+        again = "created twice (WRONG)";
+    }
+    catch (IOException ex)
+    {
+        again = "refused: " + ex.Message;
+    }
+
+    Console.WriteLine($"new file: {(await upConn.RunAsync("wc -c < /tmp/rickssh-upload-test/new.txt")).Output.Trim()} bytes; second time {again}");
+    // Then delete it the way the Files panel does.
+    sw.Restart();
+    await RemoteFs.DeleteAsync(upConn, ["/tmp/rickssh-upload-test"]);
+    var left = await upConn.RunAsync("test -e /tmp/rickssh-upload-test && echo still there || echo gone");
+    Console.WriteLine($"delete secs={sw.Elapsed.TotalSeconds:F2} {left.Output.Trim()}");
     Directory.Delete(work, true);
     return r.State == "done" ? 0 : 1;
 }

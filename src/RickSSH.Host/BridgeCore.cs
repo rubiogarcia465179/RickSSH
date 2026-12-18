@@ -431,6 +431,9 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "sftp.mkdir":
                 await RemoteFs.MkdirAsync(Term(p).Connection, Str(p, "path"));
                 return null;
+            case "sftp.newfile":
+                await RemoteFs.CreateFileAsync(Term(p).Connection, Str(p, "path"));
+                return null;
             case "sftp.rename":
                 await RemoteFs.RenameAsync(Term(p).Connection, Str(p, "from"), Str(p, "to"));
                 return null;

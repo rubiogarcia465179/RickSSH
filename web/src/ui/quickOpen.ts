@@ -8,10 +8,14 @@ export function looksLikeTarget(q: string): boolean {
   return /^ssh\s+\S/.test(t) || /^[^\s@]+@\[?[\w.:%-]+\]?(:\d+)?$/.test(t) || /^[\w.-]+:\d{1,5}$/.test(t) || /^\d{1,3}(\.\d{1,3}){3}$/.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(t);
 }
 
+/** How many recently opened sessions are listed at the top. */
+const RECENT = 6;
+
 /**
  * Quick open (Ctrl+Shift+P, the ⚡ button, or "+" in the tab bar): type a few letters of a
  * session name, host or folder, Enter to open. Sessions of the current tab are listed first.
  * Typing user@host (or a pasted ssh command) offers to connect right away, without saving.
+ * With nothing typed, the most recently opened sessions are listed first, under "Recent".
  */
 export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, near?: { after: import('../terminals').TermView }, onCancel?: () => void): void {
   document.querySelector('.quick-open')?.remove();
@@ -39,12 +43,21 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
 
   const render = () => {
     const q = input.value.trim().toLowerCase();
-    const sessions: Item[] = app.doc.sessions
-      .map((s) => ({ s, sc: score(s, q) + (space && s.spaceId === space ? 0.5 : 0) + (s.lastConnected ? 0.1 : 0) }))
-      .filter((x) => x.sc >= 1)
-      .sort((a, b) => b.sc - a.sc || a.s.name.localeCompare(b.s.name))
-      .slice(0, 50)
-      .map((x) => ({ kind: 'session', s: x.s }));
+    // Nothing typed yet: the sessions you opened last come first, under "Recent".
+    const recent: Profile[] = q ? [] : app.doc.sessions
+      .filter((s) => s.lastConnected)
+      .sort((a, b) => Date.parse(b.lastConnected!) - Date.parse(a.lastConnected!))
+      .slice(0, RECENT);
+    const sessions: Item[] = [
+      ...recent.map((s): Item => ({ kind: 'session', s })),
+      ...app.doc.sessions
+        .filter((s) => !recent.includes(s))
+        .map((s) => ({ s, sc: score(s, q) + (space && s.spaceId === space ? 0.5 : 0) + (s.lastConnected ? 0.1 : 0) }))
+        .filter((x) => x.sc >= 1)
+        .sort((a, b) => b.sc - a.sc || a.s.name.localeCompare(b.s.name))
+        .slice(0, 50)
+        .map((x): Item => ({ kind: 'session', s: x.s })),
+    ];
     // user@host, an IP or `ssh …` goes first; a plain word that is also a host name, after the sessions.
     const raw = input.value.trim();
     const connect: Item[] = looksLikeTarget(raw) ? [{ kind: 'connect', target: raw }] : [];
@@ -61,7 +74,12 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     }, ...(it.kind === 'connect'
       ? [icon('bolt', 14), h('span', { class: 'qo-name' }, `Connect to ${it.target.replace(/^ssh\s+/, '')}`), h('span', { class: 'qo-sub' }, 'without saving a session'), h('span', { class: 'qo-folder' }, 'Enter')]
       : [icon('server', 14), h('span', { class: 'qo-name' }, it.s.name), h('span', { class: 'qo-sub' }, `${it.s.username ? it.s.username + '@' : ''}${it.s.host}${it.s.port !== 22 ? ':' + it.s.port : ''}`), h('span', { class: 'qo-folder' }, [app.doc.spaces.find((x) => x.id === it.s.spaceId)?.name, folderPath(it.s.folderId)].filter(Boolean).join(' · '))]));
-    list.replaceChildren(...items.map(row),
+    const rows: HTMLElement[] = items.map(row);
+    if (recent.length) {
+      rows.splice(0, 0, h('div', { class: 'qo-section' }, 'Recent'));
+      if (items.length > recent.length) rows.splice(recent.length + 1, 0, h('div', { class: 'qo-section' }, 'All sessions'));
+    }
+    list.replaceChildren(...rows,
       h('div', { class: 'qo-item new', onMousedown: (e: MouseEvent) => {
         e.preventDefault();
         close();

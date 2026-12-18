@@ -78,6 +78,25 @@ public static class RemoteFs
         await ShellAsync(conn, $"mkdir -- {RemotePath.ShellQuote(path)}", ct).ConfigureAwait(false);
     }
 
+    /// <summary>Creates an empty file; refuses when the name is already taken (never empties a file).</summary>
+    public static async Task CreateFileAsync(SshConnection conn, string path, CancellationToken ct = default)
+    {
+        var q = RemotePath.ShellQuote(path);
+        var sftp = await conn.HasTarAsync().ConfigureAwait(false) ? null : await TrySftpAsync(conn).ConfigureAwait(false);
+        if (sftp is null)
+        {
+            await ShellAsync(conn, $"if [ -e {q} ] || [ -L {q} ]; then echo \"{RemotePath.Name(path)} already exists\" >&2; exit 1; fi; : > {q}", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (await sftp.ExistsAsync(path, ct).ConfigureAwait(false))
+        {
+            throw new IOException($"{RemotePath.Name(path)} already exists");
+        }
+
+        await using var _ = await sftp.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Renames or moves; never replaces an existing name (like an SFTP rename).</summary>
     public static async Task RenameAsync(SshConnection conn, string from, string to, CancellationToken ct = default)
     {
@@ -92,8 +111,18 @@ public static class RemoteFs
         await ShellAsync(conn, $"if [ -e {t} ] || [ -L {t} ]; then echo \"{RemotePath.Name(to)} already exists\" >&2; exit 1; fi; mv -- {RemotePath.ShellQuote(from)} {t}", ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Deletes files and folders. Servers with a POSIX shell get one <c>rm -rf</c>: deleting by SFTP
+    /// takes three round trips per file, so a folder like node_modules took minutes, with nothing to see.
+    /// </summary>
     public static async Task DeleteAsync(SshConnection conn, IReadOnlyList<string> paths, CancellationToken ct = default)
     {
+        if (paths.Count > 0 && await conn.HasTarAsync().ConfigureAwait(false))
+        {
+            await ShellAsync(conn, "rm -rf -- " + string.Join(' ', paths.Select(RemotePath.ShellQuote)), ct).ConfigureAwait(false);
+            return;
+        }
+
         var sftp = await TrySftpAsync(conn).ConfigureAwait(false);
         if (sftp is not null)
         {

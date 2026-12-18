@@ -320,6 +320,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .qo-sub { color: var(--muted); font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qo-folder { color: var(--accent); font-size: 11px; white-space: nowrap; }
 .qo-item.new .qo-name { color: var(--accent); }
+.qo-section { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px 3px; }
 .qo-hint { color: var(--muted); font-size: 11px; padding: 6px 4px 0; }
 
 /* Pane actions appear on hover or on the active pane, so titles and IPs stay readable. */
