@@ -127,7 +127,7 @@ export class SftpPanel {
       this.render();
       contextMenu(e.clientX, e.clientY, [
         { label: this.pasteLabel(), hint: 'Ctrl+V', disabled: !this.clip || !this.path, action: () => void this.paste(this.path!) },
-        { label: 'New folder…', action: () => void this.mkdir() },
+        { label: 'New folder…', hint: 'Ctrl+Shift+N', action: () => void this.mkdir() },
         { label: 'New file…', action: () => void this.newFile() },
         { label: 'Refresh', action: () => void this.refresh() },
       ]);
@@ -588,6 +588,7 @@ export class SftpPanel {
       { label: 'Download to…', action: () => void this.download(items.map((i) => i.path), true) },
       { label: 'Copy', hint: 'Ctrl+C', disabled: items.length === 0, action: () => this.setClip(items, false) },
       { label: 'Cut', hint: 'Ctrl+X', disabled: items.length === 0, action: () => this.setClip(items, true) },
+      { label: 'Duplicate', hint: 'Ctrl+D', disabled: items.length === 0, action: () => void this.duplicate(items) },
       ...(one?.isDirectory && this.clip ? [{ label: this.pasteLabel() + ' into this folder', action: () => void this.paste(one.path) }] : []),
       { label: 'Copy to your computer (paste in your file manager)', action: () => this.copyToClipboard(items) },
       { label: items.length > 1 ? `Copy full paths (${items.length})` : 'Copy full path', disabled: items.length === 0, action: () => this.copyPaths(items) },
@@ -611,6 +612,9 @@ export class SftpPanel {
     } else if (e.key.toLowerCase() === 'c' && e.ctrlKey && !e.shiftKey) this.setClip(items, false);
     else if (e.key.toLowerCase() === 'x' && e.ctrlKey && !e.shiftKey) this.setClip(items, true);
     else if (e.key.toLowerCase() === 'v' && e.ctrlKey && !e.shiftKey) void this.paste(this.path);
+    else if (e.key.toLowerCase() === 'd' && e.ctrlKey && !e.shiftKey) void this.duplicate(items);
+    else if (e.key.toLowerCase() === 'n' && e.ctrlKey && e.shiftKey) void this.mkdir();
+    else if (e.key === 'F5') void this.refresh();
     else if (e.key.toLowerCase() === 'h' && e.ctrlKey && !e.shiftKey) this.toggleHidden();
     else if (e.key === 'a' && e.ctrlKey) {
       this.entries.forEach((x) => this.selected.add(x.path));
@@ -639,6 +643,12 @@ export class SftpPanel {
   }
 
   /** Pastes what was copied or cut into `dir` (on this terminal's server). */
+  /** A copy next to the original, done by the server: "report (copy).txt", "src (copy)". */
+  private async duplicate(items: RemoteEntry[]): Promise<void> {
+    if (!this.view?.info || items.length === 0 || !this.path) return;
+    await this.transfer({ term: this.view.info.id, paths: items.map((i) => i.path) }, this.path, false);
+  }
+
   private async paste(dir: string | null): Promise<void> {
     const clip = this.clip;
     if (!clip || !dir) return;

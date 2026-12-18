@@ -104,6 +104,10 @@ if (uploadPath is not null)
     }
 
     Console.WriteLine($"new file: {(await upConn.RunAsync("wc -c < /tmp/rickssh-upload-test/new.txt")).Output.Trim()} bytes; second time {again}");
+    // Duplicate (a folder and a file, next to themselves), like Ctrl+D.
+    await RemoteFileOps.CopyAsync(upConn, ["/tmp/rickssh-upload-test/proj/src", "/tmp/rickssh-upload-test/new.txt"], "/tmp/rickssh-upload-test/proj", CancellationToken.None);
+    await RemoteFileOps.CopyAsync(upConn, ["/tmp/rickssh-upload-test/new.txt"], "/tmp/rickssh-upload-test", CancellationToken.None);
+    Console.WriteLine("duplicate: " + (await upConn.RunAsync("cd /tmp/rickssh-upload-test && ls -d proj/src* proj/new* new* | tr '\\n' ' '")).Output.Trim());
     // Then delete it the way the Files panel does.
     sw.Restart();
     await RemoteFs.DeleteAsync(upConn, ["/tmp/rickssh-upload-test"]);
