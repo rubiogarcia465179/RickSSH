@@ -247,7 +247,8 @@ public sealed partial class TransferManager
     /// <summary>Without tar: folders are created as they are reached (parents first), every file goes to SFTP.</summary>
     private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, CancellationToken ct)
     {
-        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
+        var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false)
+            ?? throw new IOException("This server offers neither SFTP nor tar, so files can't be sent to it.");
         await SftpOps.MkdirsAsync(sftp, remoteDir, ct).ConfigureAwait(false);
         foreach (var item in LocalTree.Walk(localPaths))
         {
@@ -275,7 +276,24 @@ public sealed partial class TransferManager
             return;
         }
 
-        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
+        var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false);
+        if (sftp is null)
+        {
+            // SFTP is switched off (Junos routers): the big files go by tar too, one stream each.
+            if (!makeParents)
+            {
+                throw new IOException("This server offers neither SFTP nor tar, so files can't be sent to it.");
+            }
+
+            await foreach (var job in files.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                var target = RemotePath.Parent(RemotePath.Combine(remoteDir, job.Relative));
+                await TarUpload.RunAsync(conn, [job.Local], target, report.Add, report.FileDone, _ => { }, ct, long.MaxValue).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         var inFlight = new ConcurrentDictionary<string, byte>();
         var made = new ConcurrentDictionary<string, Task>();
         try
@@ -330,7 +348,13 @@ public sealed partial class TransferManager
         var label = remotePaths.Count == 1 ? RemotePath.Name(remotePaths[0]) : $"{remotePaths.Count} items";
         Run(id, TransferDirection.Download, label, localDir, async (report, ct) =>
         {
-            var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
+            var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false);
+            if (sftp is null)
+            {
+                await TarDownloadAsync(conn, remotePaths, localDir, report, ct).ConfigureAwait(false);
+                return;
+            }
+
             var jobs = new List<(string Remote, string Local, long Size)>();
             foreach (var remote in remotePaths)
             {

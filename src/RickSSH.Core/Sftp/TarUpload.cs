@@ -86,7 +86,8 @@ internal static class TarUpload
     private const long CancelWindow = 32L << 20;
 
     /// <param name="bigFile">Gets the files over <see cref="TransferManager.BigFile"/>: they go by SFTP meanwhile.</param>
-    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, CancellationToken ct)
+    /// <param name="bigFileLimit">Files over this size go to <paramref name="bigFile"/>; long.MaxValue sends everything here.</param>
+    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, CancellationToken ct, long bigFileLimit = TransferManager.BigFile)
     {
         using var readers = new SemaphoreSlim(ReadAheadParallel);
         await using var items = ReadAhead(roots, readers, ct).GetAsyncEnumerator(ct);
@@ -94,9 +95,9 @@ internal static class TarUpload
         // need no tar at all, and the server's tar would wait forever on an empty stream.
         while (await items.MoveNextAsync().ConfigureAwait(false))
         {
-            if (items.Current.Item.IsDirectory || items.Current.Item.Size <= TransferManager.BigFile)
+            if (items.Current.Item.IsDirectory || items.Current.Item.Size <= bigFileLimit)
             {
-                await StreamAsync(conn, items, remoteDir, addBytes, fileDone, bigFile, ct).ConfigureAwait(false);
+                await StreamAsync(conn, items, remoteDir, addBytes, fileDone, bigFile, bigFileLimit, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -105,7 +106,7 @@ internal static class TarUpload
     }
 
     /// <summary>Streams <paramref name="items"/> into <c>tar -x</c>, starting with the current one.</summary>
-    private static async Task StreamAsync(SshConnection conn, IAsyncEnumerator<(LocalTree.Item Item, Task<byte[]>? Data)> items, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, CancellationToken ct)
+    private static async Task StreamAsync(SshConnection conn, IAsyncEnumerator<(LocalTree.Item Item, Task<byte[]>? Data)> items, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, long bigFileLimit, CancellationToken ct)
     {
         var dir = RemotePath.ShellQuote(remoteDir);
         using var cmd = conn.Client.CreateCommand($"mkdir -p -- {dir} && cd -- {dir} && exec tar -xf -");
@@ -151,7 +152,7 @@ internal static class TarUpload
                             continue;
                         }
 
-                        if (item.Size > TransferManager.BigFile)
+                        if (item.Size > bigFileLimit)
                         {
                             bigFile(item);
                             continue;

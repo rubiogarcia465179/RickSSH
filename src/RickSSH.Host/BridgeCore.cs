@@ -365,7 +365,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "vscode.open":
             {
                 var term = Term(p);
-                var folder = OptStr(p, "folder") ?? term.Cwd ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
+                var folder = OptStr(p, "folder") ?? term.Cwd ?? await RemoteFs.HomeAsync(term.Connection);
                 var profile = _s.Profiles.Get(term.Connection.Profile.Id) ?? term.Connection.Profile;
                 VsCodeLauncher.Open(profile, folder, _ui.OsName, OptStr(p, "codePath"));
                 return new { folder, found = true };
@@ -399,27 +399,20 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             // -------- SFTP
             case "sftp.list":
             {
-                var sftp = await Term(p).Connection.GetSftpAsync();
-                var (path, entries) = await SftpOps.ListAsync(sftp, OptStr(p, "path"), CancellationToken.None);
+                // SFTP, or plain shell commands when the server has SFTP switched off (Junos routers).
+                var (path, entries) = await RemoteFs.ListAsync(Term(p).Connection, OptStr(p, "path"), CancellationToken.None);
                 return new { path, entries };
             }
 
             case "sftp.mkdir":
-                await (await Term(p).Connection.GetSftpAsync()).CreateDirectoryAsync(Str(p, "path"));
+                await RemoteFs.MkdirAsync(Term(p).Connection, Str(p, "path"));
                 return null;
             case "sftp.rename":
-                await (await Term(p).Connection.GetSftpAsync()).RenameFileAsync(Str(p, "from"), Str(p, "to"), CancellationToken.None);
+                await RemoteFs.RenameAsync(Term(p).Connection, Str(p, "from"), Str(p, "to"));
                 return null;
             case "sftp.delete":
-            {
-                var sftp = await Term(p).Connection.GetSftpAsync();
-                foreach (var path in StrList(p, "paths"))
-                {
-                    await SftpOps.DeleteRecursiveAsync(sftp, path, CancellationToken.None);
-                }
-
+                await RemoteFs.DeleteAsync(Term(p).Connection, StrList(p, "paths"));
                 return null;
-            }
 
             case "sftp.upload":
                 return await UploadAsync(Str(p, "term"), StrList(p, "paths"), OptStr(p, "dir"), null);
@@ -561,7 +554,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir)
     {
         var term = Term(termId);
-        dir ??= term.Cwd ?? fallbackDir ?? (await term.Connection.GetSftpAsync()).WorkingDirectory;
+        dir ??= term.Cwd ?? fallbackDir ?? await RemoteFs.HomeAsync(term.Connection);
         // Progress shows in the status bar and the file panel; a toast comes when it is done.
         return _transfers.Upload(term.Connection, paths, dir);
     }

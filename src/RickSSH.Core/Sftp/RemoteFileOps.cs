@@ -48,20 +48,19 @@ public static class RemoteFileOps
 
     public static async Task<Result> CopyAsync(SshConnection conn, IReadOnlyList<string> paths, string dir, CancellationToken ct)
     {
-        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
         var errors = new List<string>();
         var done = 0;
         foreach (var path in paths)
         {
             var name = RemotePath.Name(path);
-            var isDir = sftp.GetAttributes(path).IsDirectory;
+            var isDir = await RemoteFs.KindAsync(conn, path, ct).ConfigureAwait(false) == RemoteFs.Kind.Directory;
             if (isDir && IsInside(path, dir))
             {
                 errors.Add($"\"{name}\" can't be copied into itself.");
                 continue;
             }
 
-            var target = RemotePath.Combine(dir, FreeName(name, isDir, n => sftp.Exists(RemotePath.Combine(dir, n))));
+            var target = RemotePath.Combine(dir, FreeName(name, isDir, n => RemoteFs.KindAsync(conn, RemotePath.Combine(dir, n), ct).GetAwaiter().GetResult() != RemoteFs.Kind.Missing));
             var (code, output) = await conn.RunAsync($"cp -Rp -- {RemotePath.ShellQuote(path)} {RemotePath.ShellQuote(target)}", ct).ConfigureAwait(false);
             if (code == 0)
             {
@@ -78,7 +77,6 @@ public static class RemoteFileOps
 
     public static async Task<Result> MoveAsync(SshConnection conn, IReadOnlyList<string> paths, string dir, CancellationToken ct)
     {
-        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
         var errors = new List<string>();
         var done = 0;
         foreach (var path in paths)
@@ -96,7 +94,7 @@ public static class RemoteFileOps
             }
 
             var target = RemotePath.Combine(dir, name);
-            if (sftp.Exists(target))
+            if (await RemoteFs.KindAsync(conn, target, ct).ConfigureAwait(false) != RemoteFs.Kind.Missing)
             {
                 errors.Add($"\"{name}\" already exists in {dir}.");
                 continue;
@@ -104,7 +102,7 @@ public static class RemoteFileOps
 
             try
             {
-                await sftp.RenameFileAsync(path, target, ct).ConfigureAwait(false);
+                await RemoteFs.RenameAsync(conn, path, target, ct).ConfigureAwait(false);
                 done++;
             }
             catch (Exception) when (!ct.IsCancellationRequested)

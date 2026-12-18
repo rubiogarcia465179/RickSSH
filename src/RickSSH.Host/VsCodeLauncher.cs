@@ -46,7 +46,7 @@ public static class VsCodeLauncher
     {
         if (p.JumpSessionId is not null)
         {
-            throw new InvalidOperationException("This session goes through a gateway (jump host). VS Code needs that gateway in your SSH config to follow it.");
+            throw new InvalidOperationException("This session goes through an SSH bridge (jump host). VS Code needs that bridge in your SSH config (ProxyJump) to follow it.");
         }
 
         var exe = customPath is { Length: > 0 } && File.Exists(customPath) ? customPath : Find(os)

@@ -3,6 +3,12 @@
 
 ## Unreleased
 
+- **Files on servers without SFTP** (Junos routers and other locked-down devices, nothing to change on them): when
+  the server refuses SFTP, the files panel works over plain shell commands on a separate channel (`stat`, `mkdir`,
+  `mv`, `rm`, `tar`), never typed into your terminal. Browse, drag and drop from your PC, move/copy between folders,
+  rename, delete and download all work. SFTP is still used whenever the server offers it.
+- **"Gateway" is now "SSH Bridge"** in the session editor, with a short explanation: reach a device through another
+  saved session (for example a router behind a Raspberry Pi); bridges can chain.
 - **Folder uploads several times faster, and they start at once.** On Linux and macOS servers the small files and
   folders of a drop go as one tar stream on the connection that is already open (no SFTP request per file; nothing
   installed on the server), while files over 8 MiB go by SFTP at the same time. Files are sent while the folder is

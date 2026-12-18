@@ -311,6 +311,8 @@ flowchart LR
 
 Downloads: double-click a file (→ Downloads), right-click › *Download to…*, or **Copy to your computer** (downloads to a temp folder and puts the files on the system clipboard, ready to paste in Explorer/Finder/Files).
 
+Servers that refuse SFTP (Junos routers) are handled by `RemoteFs`: the first refusal sets `SshConnection.NoSftp`, and from then on listing (`stat -c` in one exec), mkdir/mv/rm, downloads (`tar -c` unpacked by `TarReader`) and uploads (the tar stream, big files included) go over exec channels.
+
 Between folders: dragging rows onto a folder (or a path-bar folder), or Ctrl+C / Ctrl+X then Ctrl+V, calls `sftp.paste`. On the same server (same IP and port) `RemoteFileOps` lets the server do the work: an SFTP rename for a move (`mv` when that fails, e.g. across disks) and `cp -Rp` on an exec channel for a copy, so nothing passes through this PC. A copy never overwrites (" (copy)" is added); a move skips names that already exist and says so. On another server it is a download to a temp folder followed by an upload, shown like any transfer.
 
 ## 10. Folder tracking (shell integration)

@@ -111,6 +111,20 @@ public sealed class SshConnection : IDisposable
         }
     }
 
+    /// <summary>
+    /// The server refused the SFTP subsystem (routers such as Junos, locked-down servers): file
+    /// operations then go over plain shell commands instead (<see cref="Sftp.RemoteFs"/>).
+    /// </summary>
+    public bool NoSftp { get; set; }
+
+    /// <summary>Like <see cref="RunAsync"/>, with standard output and error apart.</summary>
+    public async Task<(int ExitCode, string Output, string Error)> RunSplitAsync(string command, CancellationToken ct = default)
+    {
+        using var cmd = Client.CreateCommand(command);
+        await cmd.ExecuteAsync(ct).ConfigureAwait(false);
+        return (cmd.ExitStatus ?? -1, cmd.Result, cmd.Error);
+    }
+
     /// <summary>Runs a one-off command on its own exec channel (not in the user's shell).</summary>
     public async Task<(int ExitCode, string Output)> RunAsync(string command, CancellationToken ct = default)
     {

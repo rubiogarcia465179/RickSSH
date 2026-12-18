@@ -335,7 +335,7 @@ export class App {
     view.resetModes();
     // A second terminal on a connected server opens at once (same connection): nothing to announce.
     const instant = !forceNew && this.views.some((x) => x !== view && x.profile.id === p.id && x.state === 'open');
-    if (!instant) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ' via gateway' : ''}...`);
+    if (!instant) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${p.jumpSessionId ? ` via SSH bridge ${this.doc.sessions.find((s: Profile) => s.id === p.jumpSessionId)?.name ?? ''}` : ''}...`);
     try {
       performance.mark('rickssh:term.open');
       const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });

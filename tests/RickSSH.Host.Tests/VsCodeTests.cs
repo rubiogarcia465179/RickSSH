@@ -24,10 +24,10 @@ public class VsCodeTests
     }
 
     [Fact]
-    public void Gateway_sessions_are_refused_with_an_explanation()
+    public void Bridged_sessions_are_refused_with_an_explanation()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => VsCodeLauncher.Open(new SessionProfile { Host = "h", JumpSessionId = "gw" }, "/", "windows"));
-        Assert.Contains("gateway", ex.Message);
+        Assert.Contains("SSH bridge", ex.Message);
     }
 }
 

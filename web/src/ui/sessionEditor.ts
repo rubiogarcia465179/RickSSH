@@ -4,7 +4,7 @@ import { clear, h, iconButton } from '../dom';
 import { blankProfile, newId, type AuthKind, type GeneratedKey, type Profile, type SecretChanges, type TunnelKind, type TunnelSpec } from '../types';
 import { modal, toast } from './dialogs';
 
-type Section = 'General' | 'Authentication' | 'Gateway' | 'Tunnels' | 'X11' | 'Advanced';
+type Section = 'General' | 'Authentication' | 'SSH Bridge' | 'Tunnels' | 'X11' | 'Advanced';
 
 /** Create or edit a saved session. Secrets go to the encrypted vault, never into sessions.json. */
 export async function openSessionEditor(app: App, existing: Profile | null, folderId: string | null): Promise<{ profile: Profile; connect: boolean } | null> {
@@ -145,9 +145,9 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
             h('button', { class: 'btn plain small', disabled: !p.publicKey && !secrets.privateKey, onClick: () => void install() }, 'Install on server (uses the open connection)'))));
     },
 
-    Gateway: () => h('div', { class: 'form' },
-      h('p', { class: 'hint' }, 'Connect through another saved session (SSH gateway / jump host). Gateways can themselves use a gateway.'),
-      field('Jump host', select(p.jumpSessionId ?? '', [['', '(direct connection)'] as [string, string], ...app.doc.sessions.filter((s) => s.id !== p.id).map((s) => [s.id, `${s.name} (${s.host})`] as [string, string])], (v) => (p.jumpSessionId = v || null)))),
+    'SSH Bridge': () => h('div', { class: 'form' },
+      h('p', { class: 'hint' }, 'For a device you can only reach from another machine (a router behind a Raspberry Pi, a server in a private network). RickSSH first logs in to the bridge, a saved session, and from there to this device. Tabs, files and drag and drop work as usual. A bridge can itself use a bridge, for several hops.'),
+      field('Connect through', select(p.jumpSessionId ?? '', [['', '(direct connection)'] as [string, string], ...app.doc.sessions.filter((s) => s.id !== p.id).map((s) => [s.id, `${s.name} (${s.host})`] as [string, string])], (v) => (p.jumpSessionId = v || null)))),
 
     Tunnels: () => {
       const list = h('div', { class: 'tunnel-list' });

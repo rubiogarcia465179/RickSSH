@@ -3,6 +3,7 @@
 #   :2222  normal shell (your own ~/.bashrc)
 #   :2223  demo shell: neutral prompt "admin@web-01" and a small demo home (used for screenshots/E2E)
 #   :2224  same demo home with a colourless prompt, like macOS zsh or root on Ubuntu (prompt colouring E2E)
+#   :2225  same demo home with SFTP switched off, like a Junos router (files panel over shell commands)
 # Everything lives in $RICKSSH_TEST_DIR (default: ./.test-sshd). Stop with: kill $(cat .test-sshd/*.pid)
 set -euo pipefail
 S="${RICKSSH_TEST_DIR:-$(pwd)/.test-sshd}"
@@ -51,4 +52,7 @@ printf 'Port 2223\nListenAddress 0.0.0.0\nPidFile %s/sshd-demo.pid\nSubsystem sf
 printf 'Port 2224\nListenAddress 0.0.0.0\nPidFile %s/sshd-plain.pid\nSubsystem sftp /usr/lib/openssh/sftp-server\nForceCommand %s/plain-shell.sh\n%s\n' "$S" "$S" "$common" > "$S/sshd_plain_config"
 /usr/sbin/sshd -f "$S/sshd_demo_config"
 /usr/sbin/sshd -f "$S/sshd_plain_config"
-echo "test servers on :2222, :2223 and :2224 — client key: $S/client_ed25519"
+# :2225 has no SFTP at all, like a Junos router: the files panel must work over shell commands.
+printf 'Port 2225\nListenAddress 0.0.0.0\nPidFile %s/sshd-nosftp.pid\nForceCommand %s/demo-shell.sh\n%s\n' "$S" "$S" "$common" > "$S/sshd_nosftp_config"
+/usr/sbin/sshd -f "$S/sshd_nosftp_config"
+echo "test servers on :2222, :2223, :2224 and :2225 (no SFTP) — client key: $S/client_ed25519"

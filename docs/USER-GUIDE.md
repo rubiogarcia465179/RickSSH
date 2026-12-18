@@ -9,7 +9,7 @@
 - [7. Copy and paste](#7-copy-and-paste)
 - [8. Run a command on many servers](#8-run-a-command-on-many-servers)
 - [9. Open the folder in VS Code](#9-open-the-folder-in-vs-code)
-- [10. Tunnels, X11 and gateways](#10-tunnels-x11-and-gateways)
+- [10. Tunnels, X11 and SSH bridges](#10-tunnels-x11-and-ssh-bridges)
 - [11. Keys: generate, import, install](#11-keys-generate-import-install)
 - [12. Settings and appearance](#12-settings-and-appearance)
 - [13. Import, export, backup](#13-import-export-backup)
@@ -73,7 +73,7 @@ The first time you connect to a server, RickSSH shows its **fingerprint** and as
 
 ![Trust this server?](screenshots/hostkey.png)
 
-**Already have `~/.ssh/config`?** Sidebar › import button › *Import hosts from ~/.ssh/config*: every host becomes a session (with user, port, key, gateway and tunnels).
+**Already have `~/.ssh/config`?** Sidebar › import button › *Import hosts from ~/.ssh/config*: every host becomes a session (with user, port, key, SSH bridge and tunnels).
 
 ## 3. Organize sessions: tabs and folders
 
@@ -180,6 +180,11 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 | Download to the clipboard | Right-click › *Copy to your computer*, then paste in Explorer/Finder. |
 | Manage | Right-click: rename (F2), delete (Del), new folder, **Copy full path** (file name included; one per line for several), **Copy name**, *cd here in the terminal* |
 
+**Servers without SFTP** (routers such as Juniper's Junos, locked-down devices): nothing to set up. When a server
+refuses SFTP, RickSSH runs the file operations as ordinary commands (`stat`, `mkdir`, `mv`, `rm`, `tar`) on a separate
+channel of the same connection, never in your terminal, so everything above works the same. The device needs a
+Unix shell for your user (on Junos, log in as root).
+
 **Hidden files** (`.cache`, `.config`...) are hidden, like in a file manager. The eye button in the toolbar, or **Ctrl+H** in the list, shows them.
 
 
@@ -203,9 +208,9 @@ The **</>** button at the top right (or **Ctrl+Shift+E**) opens VS Code with **R
 
 Other ways: right-click a folder in the Files view, or a terminal's title bar › *Open in Visual Studio Code*.
 
-Needs: VS Code with the *Remote - SSH* extension. VS Code makes its own SSH connection: keys in `~/.ssh` (or your ssh-agent) work without prompts; otherwise VS Code asks for the password. Sessions that use a RickSSH gateway need that gateway in your `~/.ssh/config` for VS Code. If VS Code is installed in an unusual place, set its path in Settings.
+Needs: VS Code with the *Remote - SSH* extension. VS Code makes its own SSH connection: keys in `~/.ssh` (or your ssh-agent) work without prompts; otherwise VS Code asks for the password. Sessions that use an SSH bridge need that bridge in your `~/.ssh/config` (`ProxyJump`) for VS Code. If VS Code is installed in an unusual place, set its path in Settings.
 
-## 10. Tunnels, X11 and gateways
+## 10. Tunnels, X11 and SSH bridges
 
 **Tunnels** (session editor › *Tunnels*, or live: right-click a terminal › *Tunnels…* / **Ctrl+Shift+U**):
 
@@ -219,7 +224,7 @@ Saved tunnels marked *auto* start when the session connects.
 
 **X11:** session editor › *X11* › enable. Needs an X server on your computer listening on TCP (for example VcXsrv or X410 on Windows, XQuartz on macOS). Then run graphical programs (`xclock`) in the terminal.
 
-**Gateway / jump host:** session editor › *Gateway* › pick another saved session. RickSSH connects to the gateway first and reaches the target through it (chains of gateways work too).
+**SSH Bridge** (also called jump host): for a device you can only reach from another machine, such as a router behind a Raspberry Pi. Save the Pi as a session, then in the device's session editor › *SSH Bridge* › *Connect through* › pick the Pi. Opening the device logs in to the Pi first, then to the device from there; each keeps its own saved password. Tabs, files and drag and drop work as usual. A bridge can use a bridge of its own, for several hops.
 
 ## 11. Keys: generate, import, install
 

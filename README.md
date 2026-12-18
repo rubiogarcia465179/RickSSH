@@ -12,7 +12,7 @@ Windows (x64 · ARM64) · Ubuntu · macOS</p>
 - **Sessions** in folders and top-level tabs (*Work, Home, Local, VPN*). Credentials are stored encrypted by the OS, so a double-click connects.
 - **Terminals side by side like windows**, grouped automatically by server IP. Move them anywhere with Snap-style drag and drop.
 - **Files** panel that follows your `cd`. Drop files on a terminal, or press **Ctrl+V**, to upload into the current folder.
-- **Multi-execution**, tunnels (-L, -R, -D), X11 forwarding, jump hosts.
+- **Multi-execution**, tunnels (-L, -R, -D), X11 forwarding, SSH bridges (jump hosts).
 - **Open in VS Code** (Remote-SSH) on the selected server and folder.
 - Your own IPs in the top-right corner. Themes for the app and the terminal. MobaXterm and `~/.ssh/config` import.
 
