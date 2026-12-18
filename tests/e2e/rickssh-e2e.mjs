@@ -191,6 +191,27 @@ await check('no Transfers tab: transfers show at the bottom of Files only while 
 await check('Files path bar drops whole folders, never half a name', async () => { await js(`rickssh.sftp.navigate(rickssh.views.find(v => v.cwd?.endsWith('demo-home')).cwd + '/projects/web')`); await until(`document.querySelector('.crumb.current')?.textContent === 'web'`, 5000, 'in web'); await sleep(200);
   const r = await js(`(() => { const c = document.querySelector('.sftp .crumbs'); return { fits: c.scrollWidth <= c.clientWidth + 1, first: c.querySelector('.crumb').textContent, text: c.textContent }; })()`);
   if (!r.fits || (r.first !== '/' && r.first !== '…')) throw new Error(JSON.stringify(r)); return r.text.replace(/\s+/g, ' '); });
+// ---- files: copy, cut, paste and drag between folders (on the server itself)
+const DND = `rickssh.views.find(v => v.cwd?.endsWith('demo-home'))`;
+const fileRow = (name) => `[...document.querySelectorAll('.file-row')].find(r => r.querySelector('.file-name')?.textContent === ${JSON.stringify(name)})`;
+const goDnd = async (sub) => { await js(`rickssh.sftp.navigate(${DND}.cwd + '/dnd${sub}')`); await until(`document.querySelector('.crumb.current')?.textContent === '${sub.split('/').pop() || 'dnd'}' && !document.querySelector('.file-list.loading')`, 5000, 'in dnd' + sub); };
+await check('files: Ctrl+C, then Ctrl+V in another folder copies on the server; again gives "(copy)"', async () => {
+  await js(`rickssh.setActive(${DND}, true)`); if (!(await js('rickssh.sftp.visible'))) await js(`rickssh.sftp.show(true, 'files')`);
+  await js(`${DND}.term.input("rm -rf ~/dnd && mkdir -p ~/dnd/a/sub ~/dnd/b && echo one > ~/dnd/a/f1.txt && echo two > ~/dnd/a/f2.txt && echo dnd-$((2+3))\\r", true)`); await until(has('dnd-5', DND), 5000, 'setup');
+  await goDnd('/a'); await js(`${fileRow('f1.txt')}.click()`); await key('c', 2, 'KeyC', 67);
+  await goDnd('/b'); await js(`document.querySelector('.file-list').focus()`); await key('v', 2, 'KeyV', 86); await until(`!!${fileRow('f1.txt')}`, 5000, 'pasted');
+  await key('v', 2, 'KeyV', 86); await until(`!!${fileRow('f1 (copy).txt')}`, 5000, 'second paste');
+  await goDnd('/a'); if (!(await js(`!!${fileRow('f1.txt')}`))) throw new Error('original gone'); return 'b/f1.txt and b/f1 (copy).txt; a/f1.txt kept'; });
+await check('files: drag a file onto a folder moves it; onto the path bar moves it up', async () => {
+  await goDnd('/a'); await drag(fileRow('f2.txt'), fileRow('sub')); await until(`!${fileRow('f2.txt')} && !document.querySelector('.file-list.loading')`, 5000, 'moved into sub');
+  await goDnd('/a/sub'); if (!(await js(`!!${fileRow('f2.txt')}`))) throw new Error('not in sub');
+  await drag(fileRow('f2.txt'), `[...document.querySelectorAll('.sftp .crumb')].find(c => c.dataset.path?.endsWith('/dnd'))`); await until(`!${fileRow('f2.txt')} && !document.querySelector('.file-list.loading')`, 5000, 'moved up');
+  await goDnd(''); if (!(await js(`!!${fileRow('f2.txt')}`))) throw new Error('not in dnd'); return 'a/f2.txt -> a/sub -> dnd (via the path bar)'; });
+await check('files: Ctrl+X, then Ctrl+V moves (cut rows are dimmed)', async () => {
+  await goDnd(''); await js(`${fileRow('f2.txt')}.click()`); await key('x', 2, 'KeyX', 88); await until(`${fileRow('f2.txt')}.classList.contains('cut')`, 2000, 'dimmed');
+  await goDnd('/b'); await js(`document.querySelector('.file-list').focus()`); await key('v', 2, 'KeyV', 86); await until(`!!${fileRow('f2.txt')}`, 5000, 'moved');
+  await goDnd(''); if (await js(`!!${fileRow('f2.txt')}`)) throw new Error('still in dnd');
+  await js(`${DND}.term.input("rm -rf ~/dnd && echo dnd-gone-$((1+1))\\r", true)`); await until(has('dnd-gone-2', DND), 5000, 'cleanup'); return 'dnd/f2.txt -> b/f2.txt'; });
 await check('Ctrl+B switches Files ⇄ Sessions', async () => { await js('rickssh.active.focus()'); await key('b', 2, 'KeyB', 66); await until(`!rickssh.sftp.visible && !document.querySelector('.sidebar').hidden`, 2000);
   await key('b', 2, 'KeyB', 66); await until(`rickssh.sftp.visible && rickssh.sftp.mode === 'files' && document.querySelector('.sidebar').hidden`, 2000); return 'Files → Sessions → Files'; });
 // ---- status bar, themes, session order

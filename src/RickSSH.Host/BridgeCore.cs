@@ -429,6 +429,9 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 return _transfers.Download(Term(p).Connection, StrList(p, "paths"), dir);
             }
 
+            case "sftp.paste":
+                return await PasteFilesAsync(Str(p, "from"), Str(p, "to"), StrList(p, "paths"), Str(p, "dir"), p.TryGetProperty("move", out var mv) && mv.GetBoolean());
+
             case "sftp.copyToClipboard":
             {
                 // Remote -> Windows clipboard: download to a temp folder, then put the files on the clipboard.
@@ -702,6 +705,29 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// Files copied or cut in the files panel, pasted (or dropped) into a folder. Same server: the
+    /// server copies or moves them itself, instantly. Another server: downloaded to a temp folder,
+    /// then uploaded, with progress like any transfer; the originals stay (a copy, never a move).
+    /// </summary>
+    private async Task<object> PasteFilesAsync(string fromId, string toId, IReadOnlyList<string> paths, string dir, bool move)
+    {
+        var from = Term(fromId).Connection;
+        var to = Term(toId).Connection;
+        if (from.GroupAddress == to.GroupAddress && from.Profile.Port == to.Profile.Port)
+        {
+            var r = move
+                ? await RemoteFileOps.MoveAsync(to, paths, dir, CancellationToken.None)
+                : await RemoteFileOps.CopyAsync(to, paths, dir, CancellationToken.None);
+            return new { done = r.Done, errors = r.Errors, transfer = (string?)null };
+        }
+
+        var temp = Path.Combine(_paths.TempDir, "copy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        var top = paths.Select(r => Path.Combine(temp, RemotePath.Name(r))).ToList();
+        var id = _transfers.Download(from, paths, temp, doneId => _ = Task.Run(() => SafeUploadAsync(toId, top, dir, null)));
+        return new { done = 0, errors = Array.Empty<string>(), transfer = id };
     }
 
     private async Task<object> PasteAsync(string termId, string? fallbackDir)

@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Files: move and copy between folders.** Drag files or folders onto a folder in the list, or onto a folder in the
+  path bar (to go up); hold Ctrl to copy instead. **Ctrl+C / Ctrl+X, then Ctrl+V** in another folder copies or moves
+  (also right-click › Copy / Cut / Paste, and *Paste into this folder*). The server does it itself (`cp`, rename),
+  so it's instant and nothing is downloaded; pasting onto another server's files goes through this PC, with
+  progress. "Copy to clipboard" (to paste in Explorer/Finder) is now right-click › *Copy to your computer*.
 - **Session list in the style of the old Sessions panel** (owner's choice): group headings (folder paths, and tabs
   in All), bold names with `user@host`, and a one-click **connect** / **open**. Right-click menus, drag and drop,
   tabs, search and "my own order" work as before.

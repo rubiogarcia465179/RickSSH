@@ -173,7 +173,9 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 | Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
 | Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
 | Download | Double-click a file (→ Downloads), or right-click › *Download to Downloads* / *Download to…* (works on several selected files) |
-| Download to the clipboard | Right-click › *Copy to clipboard* (or **Ctrl+C** in the list), then paste in Explorer/Finder. |
+| Move to another folder | **Drag** files or folders onto a folder in the list, or onto a folder name in the path bar (that's how they go up). Hold **Ctrl** while dropping to copy instead. |
+| Copy / move between folders | Select, **Ctrl+C** (copy) or **Ctrl+X** (cut; the rows dim), go to another folder, **Ctrl+V**. Or right-click › *Copy* / *Cut* / *Paste*; right-click a folder › *Paste into this folder*. The server does it itself, so it's instant. Pasting where the name exists makes "name (copy)". Pasting on another server's files copies them through this PC, with progress like an upload. |
+| Download to the clipboard | Right-click › *Copy to your computer*, then paste in Explorer/Finder. |
 | Manage | Right-click: rename (F2), delete (Del), new folder, **Copy full path** (file name included; one per line for several), **Copy name**, *cd here in the terminal* |
 
 **Hidden files** (`.cache`, `.config`...) are hidden, like in a file manager. The eye button in the toolbar, or **Ctrl+H** in the list, shows them.

@@ -165,6 +165,9 @@ kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .file-row.selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .file-row svg { color: var(--muted); }
 .file-row.dir svg { color: var(--warn); }
+.file-row.cut { opacity: .5; }
+.file-row.drop-into, .crumb.drop-into { background: color-mix(in srgb, var(--accent) 30%, transparent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.file-list.drop-into { outline: 2px dashed var(--accent); outline-offset: -3px; }
 .file-name { overflow: hidden; text-overflow: ellipsis; }
 .file-size, .file-date { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .file-date { width: 96px; text-align: right; }

@@ -9,6 +9,11 @@ import { confirmDialog, contextMenu, promptDialog, toast } from './dialogs';
 const quote = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
 const join = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : dir + '/' + name);
 const parent = (p: string) => (p === '/' ? '/' : p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/');
+/** Files dragged inside the panel (to another folder); the terminal and workspace ignore it. */
+const FILES_MIME = 'application/x-rickssh-files';
+
+/** Files copied (Ctrl+C) or cut (Ctrl+X) in the panel, waiting for Ctrl+V in another folder. */
+type FileClip = { term: string; paths: string[]; move: boolean };
 
 export type PanelMode = 'files' | 'sessions';
 
@@ -37,6 +42,10 @@ export class SftpPanel {
   private error = '';
   /** Remembered folder per terminal, also used as the fallback target for drops and pastes. */
   private readonly dirs = new Map<string, string>();
+  /** Copied or cut files; kept when you switch terminals, so you can paste on another server. */
+  private clip: FileClip | null = null;
+  /** What is being dragged right now (drag events can't read the data until the drop). */
+  private dragging: { term: string; paths: string[] } | null = null;
   /** Failed transfers stay listed until dismissed (finished ones go after a few seconds). */
   private readonly failed: TransferProgress[] = [];
 
@@ -81,6 +90,7 @@ export class SftpPanel {
 
     this.list.addEventListener('keydown', (e) => this.onKey(e));
     this.list.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes(FILES_MIME)) return this.dragOver(e, this.rowFolder(e));
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
@@ -90,6 +100,7 @@ export class SftpPanel {
       if (!this.list.contains(e.relatedTarget as Node)) this.list.classList.remove('drop-target');
     });
     this.list.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.types.includes(FILES_MIME)) return this.dropFiles(e, this.rowFolder(e));
       e.preventDefault();
       this.list.classList.remove('drop-target');
       const row = (e.target as HTMLElement).closest('.file-row') as HTMLElement | null;
@@ -103,6 +114,22 @@ export class SftpPanel {
         this.render();
       }
     });
+    // Right-click on empty space: paste here, new folder.
+    this.list.addEventListener('contextmenu', (e) => {
+      if (e.target !== this.list && !(e.target as HTMLElement).classList.contains('file-empty')) return;
+      e.preventDefault();
+      this.selected.clear();
+      this.render();
+      contextMenu(e.clientX, e.clientY, [
+        { label: this.pasteLabel(), hint: 'Ctrl+V', disabled: !this.clip || !this.path, action: () => void this.paste(this.path!) },
+        { label: 'New folder…', action: () => void this.mkdir() },
+        { label: 'Refresh', action: () => void this.refresh() },
+      ]);
+    });
+    // The folders in the path bar take drops too: that's how files go up a level.
+    this.crumbs.addEventListener('dragover', (e) => this.dragOver(e, this.crumbFolder(e)));
+    this.crumbs.addEventListener('dragleave', () => this.clearDropMarks());
+    this.crumbs.addEventListener('drop', (e) => this.dropFiles(e, this.crumbFolder(e)));
     this.renderChrome();
   }
 
@@ -268,7 +295,7 @@ export class SftpPanel {
     if (!this.path) return;
     const parts = this.path.split('/').filter(Boolean);
     const paths = parts.map((_, i) => '/' + parts.slice(0, i + 1).join('/'));
-    const go = (p: string, label: string, title?: string) => h('button', { class: 'crumb', title, onClick: () => void this.navigate(p) }, label);
+    const go = (p: string, label: string, title?: string) => h('button', { class: 'crumb', title, 'data-path': p, onClick: () => void this.navigate(p) }, label);
     // Long paths lose whole folders from the left ("… / demo-home / projects"), never half a name.
     const draw = (skip: number) => {
       clear(this.crumbs);
@@ -302,9 +329,16 @@ export class SftpPanel {
       this.list.append(h('div', { class: 'file-empty' }, this.all.length ? `Only hidden files here (${this.all.length}). Ctrl+H shows them.` : 'Empty folder. Drop files here to upload.'));
     }
     this.entries.forEach((e, i) => {
+      const cut = this.clip?.move && this.clip.term === this.view?.info?.id && this.clip.paths.includes(e.path);
       const row = h('div', {
-        class: 'file-row' + (this.selected.has(e.path) ? ' selected' : '') + (e.isDirectory ? ' dir' : ''),
+        class: 'file-row' + (this.selected.has(e.path) ? ' selected' : '') + (e.isDirectory ? ' dir' : '') + (cut ? ' cut' : ''),
         role: 'option',
+        draggable: 'true',
+        onDragstart: (ev: DragEvent) => this.dragStart(i, ev),
+        onDragend: () => {
+          this.dragging = null;
+          this.clearDropMarks();
+        },
         'aria-selected': String(this.selected.has(e.path)),
         'data-index': String(i),
         title: `${e.permissions}  ${e.path}`,
@@ -458,7 +492,10 @@ export class SftpPanel {
       ...(one?.isDirectory ? [{ label: 'Open in Visual Studio Code', hint: this.app.settings.shortcuts.openVsCode, action: () => void this.app.openVsCode(this.view, one.path) }, { separator: true, label: '' }] : []),
       { label: one?.isDirectory ? 'Open' : 'Download to Downloads', action: () => (one?.isDirectory ? void this.navigate(one.path) : void this.download(items.map((i) => i.path))) },
       { label: 'Download to…', action: () => void this.download(items.map((i) => i.path), true) },
-      { label: 'Copy to clipboard (paste in your file manager)', hint: 'Ctrl+C', action: () => this.copyToClipboard(items) },
+      { label: 'Copy', hint: 'Ctrl+C', disabled: items.length === 0, action: () => this.setClip(items, false) },
+      { label: 'Cut', hint: 'Ctrl+X', disabled: items.length === 0, action: () => this.setClip(items, true) },
+      ...(one?.isDirectory && this.clip ? [{ label: this.pasteLabel() + ' into this folder', action: () => void this.paste(one.path) }] : []),
+      { label: 'Copy to your computer (paste in your file manager)', action: () => this.copyToClipboard(items) },
       { label: items.length > 1 ? `Copy full paths (${items.length})` : 'Copy full path', disabled: items.length === 0, action: () => this.copyPaths(items) },
       { label: 'Copy name', disabled: !one, action: () => void rpc('clip.writeText', { text: one!.name }).then(() => toast(`Copied ${one!.name}`)) },
       { label: 'cd here in the terminal', disabled: !one?.isDirectory, action: () => this.view?.info && sendInput(this.view.info.id, `cd ${quote(one!.path)}\r`) },
@@ -477,7 +514,9 @@ export class SftpPanel {
     else if (e.key === 'Escape') {
       this.selected.clear();
       this.render();
-    } else if (e.key === 'c' && e.ctrlKey && !e.shiftKey) this.copyToClipboard(items);
+    } else if (e.key.toLowerCase() === 'c' && e.ctrlKey && !e.shiftKey) this.setClip(items, false);
+    else if (e.key.toLowerCase() === 'x' && e.ctrlKey && !e.shiftKey) this.setClip(items, true);
+    else if (e.key.toLowerCase() === 'v' && e.ctrlKey && !e.shiftKey) void this.paste(this.path);
     else if (e.key.toLowerCase() === 'h' && e.ctrlKey && !e.shiftKey) this.toggleHidden();
     else if (e.key === 'a' && e.ctrlKey) {
       this.entries.forEach((x) => this.selected.add(x.path));
@@ -488,6 +527,114 @@ export class SftpPanel {
     } else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+
+  // ---------------------------------------------------------------- copy, cut, paste, drag between folders
+
+  private setClip(items: RemoteEntry[], move: boolean): void {
+    if (!this.view?.info || items.length === 0) return;
+    this.clip = { term: this.view.info.id, paths: items.map((i) => i.path), move };
+    this.render();
+    const what = items.length === 1 ? `"${items[0].name}"` : `${items.length} items`;
+    toast(`${move ? 'Cut' : 'Copied'} ${what}: go to a folder and press Ctrl+V`);
+  }
+
+  private pasteLabel(): string {
+    const n = this.clip?.paths.length ?? 0;
+    return `Paste${n ? ` ${n} item${n > 1 ? 's' : ''}` : ''}`;
+  }
+
+  /** Pastes what was copied or cut into `dir` (on this terminal's server). */
+  private async paste(dir: string | null): Promise<void> {
+    const clip = this.clip;
+    if (!clip || !dir) return;
+    await this.transfer({ term: clip.term, paths: clip.paths }, dir, clip.move);
+    if (clip.move) this.clip = null; // a cut pastes once, like in a file manager
+  }
+
+  /**
+   * Copies or moves files into `dir`. Same server: the server does it itself, at once. Another
+   * server: downloaded and uploaded, shown with the other transfers (always a copy).
+   */
+  private async transfer(from: { term: string; paths: string[] }, dir: string, move: boolean): Promise<void> {
+    const to = this.view?.info?.id;
+    if (!to) return;
+    this.loading = true;
+    this.render();
+    try {
+      const r = await rpc<{ done: number; errors: string[]; transfer: string | null }>('sftp.paste', { from: from.term, to, paths: from.paths, dir, move });
+      if (r.transfer) toast(`Copying ${from.paths.length === 1 ? 'it' : from.paths.length + ' items'} from the other server…`);
+      for (const err of r.errors) toast(err, 'error');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      this.loading = false;
+      await this.refresh();
+    }
+  }
+
+  private dragStart(i: number, e: DragEvent): void {
+    const entry = this.entries[i];
+    if (!this.view?.info || !e.dataTransfer) return;
+    // Dragging an unselected row drags just that row (without redrawing: that would cancel the drag).
+    if (!this.selected.has(entry.path)) {
+      this.selected.clear();
+      this.selected.add(entry.path);
+      this.lastClicked = i;
+      this.list.querySelectorAll('.file-row.selected').forEach((r) => r.classList.remove('selected'));
+      (e.currentTarget as HTMLElement).classList.add('selected');
+    }
+    this.dragging = { term: this.view.info.id, paths: this.selection().map((x) => x.path) };
+    e.dataTransfer.setData(FILES_MIME, JSON.stringify(this.dragging));
+    e.dataTransfer.effectAllowed = 'copyMove';
+  }
+
+  /** The folder under the pointer in the list: a folder row, else the folder shown. */
+  private rowFolder(e: DragEvent): { path: string; el: HTMLElement | null } | null {
+    const row = (e.target as HTMLElement).closest('.file-row') as HTMLElement | null;
+    const entry = row ? this.entries[Number(row.dataset.index)] : null;
+    if (entry?.isDirectory) return { path: entry.path, el: row };
+    return this.path ? { path: this.path, el: null } : null;
+  }
+
+  private crumbFolder(e: DragEvent): { path: string; el: HTMLElement | null } | null {
+    const crumb = (e.target as HTMLElement).closest('.crumb') as HTMLElement | null;
+    return crumb?.dataset.path ? { path: crumb.dataset.path, el: crumb } : null;
+  }
+
+  /** Can these files go into `dir`? Not into themselves; a move needs another folder. */
+  private canDrop(dir: string, copy: boolean): boolean {
+    const d = this.dragging;
+    if (!d) return false;
+    if (d.paths.some((p) => dir === p || dir.startsWith(p.replace(/\/+$/, '') + '/'))) return false;
+    return copy || d.paths.some((p) => parent(p) !== dir);
+  }
+
+  private dragOver(e: DragEvent, target: { path: string; el: HTMLElement | null } | null): void {
+    this.clearDropMarks();
+    if (!e.dataTransfer?.types.includes(FILES_MIME) || !target || !this.canDrop(target.path, e.ctrlKey)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; // like Explorer: Ctrl copies
+    (target.el ?? this.list).classList.add('drop-into');
+  }
+
+  private dropFiles(e: DragEvent, target: { path: string; el: HTMLElement | null } | null): void {
+    this.clearDropMarks();
+    if (!e.dataTransfer?.types.includes(FILES_MIME)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = JSON.parse(e.dataTransfer.getData(FILES_MIME) || 'null') as { term: string; paths: string[] } | null;
+    this.dragging = null;
+    if (!from || !target) return;
+    this.dragging = from;
+    const ok = this.canDrop(target.path, e.ctrlKey);
+    this.dragging = null;
+    if (ok) void this.transfer(from, target.path, !e.ctrlKey);
+  }
+
+  private clearDropMarks(): void {
+    this.el.querySelectorAll('.drop-into').forEach((x) => x.classList.remove('drop-into'));
   }
 
   private async safe(action: () => Promise<unknown>): Promise<void> {

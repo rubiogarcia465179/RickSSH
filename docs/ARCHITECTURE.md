@@ -309,7 +309,9 @@ flowchart LR
     L --> V["file list + 'Open in Visual Studio Code'<br/>(selected folder, else the folder shown)"]
 ```
 
-Downloads: double-click a file (→ Downloads), right-click › *Download to…*, or **Copy to clipboard** (downloads to a temp folder and puts the files on the system clipboard, ready to paste in Explorer/Finder/Files).
+Downloads: double-click a file (→ Downloads), right-click › *Download to…*, or **Copy to your computer** (downloads to a temp folder and puts the files on the system clipboard, ready to paste in Explorer/Finder/Files).
+
+Between folders: dragging rows onto a folder (or a path-bar folder), or Ctrl+C / Ctrl+X then Ctrl+V, calls `sftp.paste`. On the same server (same IP and port) `RemoteFileOps` lets the server do the work: an SFTP rename for a move (`mv` when that fails, e.g. across disks) and `cp -Rp` on an exec channel for a copy, so nothing passes through this PC. A copy never overwrites (" (copy)" is added); a move skips names that already exist and says so. On another server it is a download to a temp folder followed by an upload, shown like any transfer.
 
 ## 10. Folder tracking (shell integration)
 
