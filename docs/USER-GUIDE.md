@@ -225,7 +225,7 @@ Saved tunnels marked *auto* start when the session connects.
 
 **X11:** session editor › *X11* › enable. Needs an X server on your computer listening on TCP (for example VcXsrv or X410 on Windows, XQuartz on macOS). Then run graphical programs (`xclock`) in the terminal.
 
-**SSH Bridge** (also called jump host): for a device you can only reach from another machine, such as a router behind a Raspberry Pi. Save the Pi as a session, then in the device's session editor › *SSH Bridge* › *Connect through* › pick the Pi. Opening the device logs in to the Pi first, then to the device from there; each keeps its own saved password. Tabs, files and drag and drop work as usual. A bridge can use a bridge of its own, for several hops.
+**SSH Bridge** (also called jump host): for a device you can only reach from another machine, such as a router behind a Raspberry Pi. In the device's session editor › *SSH Bridge* › **+ Add bridge**, once per machine on the way, in order from your PC outwards. Each bridge is either a saved session, or typed in place: host, port, user and password (stored encrypted like the session's own; leave the password empty to be asked). The line at the top shows the route, e.g. `This PC → Pi → switch → root@router`; ↑ moves a bridge earlier, × removes it. Opening the device logs in to each bridge in turn, the next one from the one before, then to the device: one double-click, up to five bridges. Tabs, files and drag and drop work as usual.
 
 ## 11. Keys: generate, import, install
 

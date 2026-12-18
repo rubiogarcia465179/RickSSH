@@ -70,7 +70,7 @@ public static class VsCodeLauncher
 
     public static void Open(SessionProfile p, string folder, string os, string? customPath = null)
     {
-        if (p.JumpSessionId is not null)
+        if (p.Route().Count > 0)
         {
             throw new InvalidOperationException("This session goes through an SSH bridge (jump host). VS Code needs that bridge in your SSH config (ProxyJump) to follow it.");
         }

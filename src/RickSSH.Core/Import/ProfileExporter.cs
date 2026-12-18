@@ -39,7 +39,8 @@ public static class ProfileExporter
         {
             foreach (var s in payload.Profiles.Sessions)
             {
-                foreach (var secretKey in new[] { SecretKeys.Password(s.Id), SecretKeys.Passphrase(s.Id), SecretKeys.PrivateKey(s.Id) })
+                foreach (var secretKey in new[] { SecretKeys.Password(s.Id), SecretKeys.Passphrase(s.Id), SecretKeys.PrivateKey(s.Id) }
+                             .Concat(s.Bridges.Select(b => SecretKeys.Password(BridgeHop.SecretId(s.Id, b.Id)))))
                 {
                     if (vault.Get(secretKey) is { } v)
                     {
@@ -140,6 +141,18 @@ public static class ProfileExporter
             s.Id = idMap[oldId];
             s.FolderId = s.FolderId is not null && folderMap.TryGetValue(s.FolderId, out var nf) ? nf : null;
             s.JumpSessionId = s.JumpSessionId is not null && idMap.TryGetValue(s.JumpSessionId, out var nj) ? nj : null;
+            s.Bridges.RemoveAll(b => b.SessionId is not null && !idMap.ContainsKey(b.SessionId));
+            foreach (var b in s.Bridges)
+            {
+                b.SessionId = b.SessionId is null ? null : idMap[b.SessionId];
+                if (payload.Secrets.TryGetValue(SecretKeys.Password(BridgeHop.SecretId(oldId, b.Id)), out var hv))
+                {
+                    vault.Set(SecretKeys.Password(BridgeHop.SecretId(s.Id, b.Id)), hv);
+                }
+
+                b.HasSavedPassword = vault.Has(SecretKeys.Password(BridgeHop.SecretId(s.Id, b.Id)));
+            }
+
             s.SpaceId = MapSpace(s.SpaceId);
             foreach (var suffix in new[] { "password", "passphrase", "privatekey" })
             {

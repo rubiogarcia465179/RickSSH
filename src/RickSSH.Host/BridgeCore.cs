@@ -495,8 +495,31 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             }
 
             Apply("password", SecretKeys.Password(profile.Id));
+
+            // Typed-in bridges: { hopId: password | null }.
+            if (secrets.TryGetProperty("bridges", out var hops) && hops.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var hop in hops.EnumerateObject())
+                {
+                    _s.Vault.Set(SecretKeys.Password(BridgeHop.SecretId(profile.Id, hop.Name)), hop.Value.ValueKind == JsonValueKind.String ? hop.Value.GetString() : null);
+                }
+            }
             Apply("passphrase", SecretKeys.Passphrase(profile.Id));
             Apply("privateKey", SecretKeys.PrivateKey(profile.Id));
+        }
+
+        // A bridge that was removed, or became a saved session, leaves no password behind.
+        foreach (var old in _s.Profiles.Get(profile.Id)?.Bridges ?? [])
+        {
+            if (!profile.Bridges.Any(b => b.Id == old.Id && b.SessionId is null))
+            {
+                _s.Vault.DeleteAllFor(BridgeHop.SecretId(profile.Id, old.Id));
+            }
+        }
+
+        foreach (var b in profile.Bridges)
+        {
+            b.HasSavedPassword = b.SessionId is null && _s.Vault.Has(SecretKeys.Password(BridgeHop.SecretId(profile.Id, b.Id)));
         }
 
         profile.HasSavedPassword = _s.Vault.Has(SecretKeys.Password(profile.Id));

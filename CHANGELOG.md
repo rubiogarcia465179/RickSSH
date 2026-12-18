@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Several SSH bridges per session**, with **+ Add bridge**: PC → bridge 1 → bridge 2 → … → device in one
+  double-click. A bridge is a saved session or typed in place with its own user and password (kept encrypted, under
+  the session: deleting or duplicating the session covers it). The editor shows the whole route. Older single-bridge
+  sessions keep working and appear as bridge 1.
 - **Double-click a file to edit it in your own VS Code** (with all your extensions): RickSSH copies it to this PC,
   opens it, and writes every save back to the server, keeping its owner and permissions. Works on servers without
   SFTP too (Junos routers), and nothing is installed on the server. Files over 20 MB still download; right-click ›

@@ -66,6 +66,26 @@ public sealed class AdvancedSettings
     public Dictionary<string, string> Environment { get; set; } = new();
 }
 
+/// <summary>
+/// One machine on the way to a session (SSH Bridge): either a saved session, or typed in place with
+/// its own user (its password lives in the vault under <see cref="SecretId"/>).
+/// </summary>
+public sealed class BridgeHop
+{
+    public string Id { get; set; } = Ids.New();
+
+    /// <summary>A saved session to log in through; null = the host/user below.</summary>
+    public string? SessionId { get; set; }
+
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 22;
+    public string Username { get; set; } = "";
+    public bool HasSavedPassword { get; set; }
+
+    /// <summary>Vault id of a typed-in bridge: under its session, so deleting or duplicating the session covers it.</summary>
+    public static string SecretId(string sessionId, string hopId) => $"{sessionId}:hop-{hopId}";
+}
+
 public sealed class SessionProfile
 {
     public string Id { get; set; } = Ids.New();
@@ -88,6 +108,13 @@ public sealed class SessionProfile
 
     /// <summary>Another saved session used as an SSH gateway (jump host). Chains are allowed.</summary>
     public string? JumpSessionId { get; set; }
+
+    /// <summary>SSH bridges in order from this PC outwards; when set, used instead of <see cref="JumpSessionId"/>.</summary>
+    public List<BridgeHop> Bridges { get; set; } = new();
+
+    /// <summary>The bridges to go through: the list, or the older single bridge.</summary>
+    public IReadOnlyList<BridgeHop> Route() =>
+        Bridges.Count > 0 ? Bridges : JumpSessionId is { } j ? [new BridgeHop { Id = "jump", SessionId = j }] : [];
 
     public List<TunnelSpec> Tunnels { get; set; } = new();
     public X11Settings X11 { get; set; } = new();

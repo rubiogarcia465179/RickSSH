@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import { rpc } from '../bridge';
 import { clear, h, iconButton } from '../dom';
-import { blankProfile, newId, type AuthKind, type GeneratedKey, type Profile, type SecretChanges, type TunnelKind, type TunnelSpec } from '../types';
+import { blankProfile, newId, routeOf, type AuthKind, type BridgeHop, type GeneratedKey, type Profile, type SecretChanges, type TunnelKind, type TunnelSpec } from '../types';
 import { modal, toast } from './dialogs';
 
 type Section = 'General' | 'Authentication' | 'SSH Bridge' | 'Tunnels' | 'X11' | 'Advanced';
@@ -145,9 +145,58 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
             h('button', { class: 'btn plain small', disabled: !p.publicKey && !secrets.privateKey, onClick: () => void install() }, 'Install on server (uses the open connection)'))));
     },
 
-    'SSH Bridge': () => h('div', { class: 'form' },
-      h('p', { class: 'hint' }, 'For a device you can only reach from another machine (a router behind a Raspberry Pi, a server in a private network). RickSSH first logs in to the bridge, a saved session, and from there to this device. Tabs, files and drag and drop work as usual. A bridge can itself use a bridge, for several hops.'),
-      field('Connect through', select(p.jumpSessionId ?? '', [['', '(direct connection)'] as [string, string], ...app.doc.sessions.filter((s) => s.id !== p.id).map((s) => [s.id, `${s.name} (${s.host})`] as [string, string])], (v) => (p.jumpSessionId = v || null)))),
+    'SSH Bridge': () => {
+      // The older single bridge becomes the first entry of the list.
+      if (!p.bridges?.length) p.bridges = routeOf(p).map((b) => ({ ...b, id: newId() }));
+      p.jumpSessionId = null;
+      const hops = p.bridges;
+      const list = h('div', { class: 'bridge-list' });
+      const route = h('div', { class: 'bridge-route' });
+      const hopName = (b: BridgeHop) => {
+        const s = b.sessionId ? app.doc.sessions.find((x) => x.id === b.sessionId) : null;
+        return s ? `${s.name} (${s.host})` : b.host ? `${b.username ? b.username + '@' : ''}${b.host}` : '…';
+      };
+      const renderRoute = () => {
+        route.textContent = ['This PC', ...hops.map(hopName), p.host ? `${p.username ? p.username + '@' : ''}${p.host}` : 'this device'].join('  →  ');
+      };
+      const sessionChoices: [string, string][] = [['', 'Type host, user and password…'], ...app.doc.sessions.filter((s) => s.id !== p.id).map((s) => [s.id, `Saved session: ${s.name} (${s.host})`] as [string, string])];
+      const renderList = () => {
+        clear(list);
+        if (hops.length === 0) list.append(h('p', { class: 'hint' }, 'Direct connection: no bridge.'));
+        hops.forEach((b, i) => {
+          const typed = !b.sessionId;
+          const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password',
+            placeholder: b.hasSavedPassword ? 'Saved (leave empty to keep)' : 'Not saved: you will be asked',
+            onInput: (e: Event) => {
+              const v = (e.target as HTMLInputElement).value;
+              const all = (secrets.bridges ??= {});
+              if (v) all[b.id] = v; else delete all[b.id]; // empty = keep what is saved
+            } });
+          const row = h('div', { class: 'bridge-hop' },
+            h('div', { class: 'bridge-hop-head' },
+              h('span', { class: 'bridge-no' }, `Bridge ${i + 1}`),
+              select(b.sessionId ?? '', sessionChoices, (v) => { b.sessionId = v || null; renderList(); renderRoute(); }),
+              iconButton('up', 'Earlier (closer to this PC)', () => { if (i > 0) { hops.splice(i - 1, 0, ...hops.splice(i, 1)); renderList(); renderRoute(); } }),
+              iconButton('close', 'Remove this bridge', () => { hops.splice(i, 1); renderList(); renderRoute(); })),
+            typed ? h('div', { class: 'bridge-hop-fields' },
+              h('div', { class: 'row2' },
+                field('Host or IP', text(b.host, (v) => { b.host = v; renderRoute(); }, { placeholder: '192.168.0.10' })),
+                field('Port', num(b.port, (v) => (b.port = v), 1, 65535))),
+              h('div', { class: 'row2' },
+                field('Username', text(b.username, (v) => { b.username = v; renderRoute(); }, { placeholder: 'pi' })),
+                field('Password', pw)),
+              b.hasSavedPassword ? h('button', { class: 'btn plain small', onClick: () => { (secrets.bridges ??= {})[b.id] = null; b.hasSavedPassword = false; pw.placeholder = 'Will be removed on save'; } }, 'Forget saved password') : null) : null);
+          list.append(row);
+        });
+      };
+      renderList();
+      renderRoute();
+      return h('div', { class: 'form' },
+        h('p', { class: 'hint' }, 'For a device you can only reach from other machines (a router behind a Raspberry Pi, a server in a private network). RickSSH logs in to each bridge in order, the next one from the one before, and then to this device. Pick a saved session, or type the host, user and password (stored encrypted, like the session\'s own). Tabs, files and drag and drop work as usual.'),
+        route,
+        list,
+        h('button', { class: 'btn plain small bridge-add', onClick: () => { hops.push({ id: newId(), sessionId: null, host: '', port: 22, username: '' }); renderList(); renderRoute(); } }, '+ Add bridge'));
+    },
 
     Tunnels: () => {
       const list = h('div', { class: 'tunnel-list' });
@@ -237,6 +286,14 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
     }
     if (!p.name.trim()) p.name = p.username ? `${p.username}@${p.host}` : p.host;
     if (keyMode === 'file' && !p.privateKeyPath) keyMode = 'none';
+    const badHop = (p.bridges ?? []).findIndex((b) => !b.sessionId && !b.host.trim());
+    if (badHop >= 0) {
+      section = 'SSH Bridge';
+      render();
+      error.textContent = `Bridge ${badHop + 1}: pick a saved session or enter its host.`;
+      return false;
+    }
+    if (p.bridges?.length) p.jumpSessionId = null;
     try {
       const saved = await rpc<Profile>('profiles.save', { profile: p, secrets });
       result = { profile: saved, connect };

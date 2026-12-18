@@ -57,25 +57,47 @@ public sealed class SshConnector
     }
 
     public Task<SshConnection> ConnectAsync(SessionProfile profile, CancellationToken ct) =>
-        ConnectAsync(profile, depth: 0, ct);
+        ConnectAsync(profile, depth: 0, via: null, ct);
 
-    private async Task<SshConnection> ConnectAsync(SessionProfile profile, int depth, CancellationToken ct)
+    /// <summary>
+    /// Logs in to each SSH bridge in turn (each one through the one before), then to the session.
+    /// <paramref name="via"/> is the bridge already reached; a session reached that way does not
+    /// follow its own bridges again.
+    /// </summary>
+    private async Task<SshConnection> ConnectAsync(SessionProfile profile, int depth, SshConnection? via, CancellationToken ct)
     {
         if (depth > MaxJumpDepth)
         {
-            throw new InvalidOperationException("Jump host chain is too long or loops back on itself.");
+            throw new InvalidOperationException("The SSH bridge chain is too long or loops back on itself.");
         }
 
-        SshConnection? jump = null;
+        var jump = via;
+        if (jump is null)
+        {
+            try
+            {
+                foreach (var hop in profile.Route())
+                {
+                    var hopProfile = hop.SessionId is { } id
+                        ? _store.Get(id) ?? throw new InvalidOperationException("An SSH bridge session no longer exists: check the SSH Bridge page.")
+                        : HopProfile(profile, hop);
+                    jump = await ConnectAsync(hopProfile, depth + 1, jump, ct).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                jump?.Dispose();
+                throw;
+            }
+        }
+
         string connectHost;
         int connectPort;
         string groupAddress;
 
-        if (profile.JumpSessionId is { } jumpId)
+        if (jump is not null)
         {
-            var jumpProfile = _store.Get(jumpId) ?? throw new InvalidOperationException("The jump host session no longer exists.");
-            jump = await ConnectAsync(jumpProfile, depth + 1, ct).ConfigureAwait(false);
-            // Tunnel to the target through the gateway; SSH.NET then talks to the local end.
+            // Tunnel to the target through the bridge; SSH.NET then talks to the local end.
             var forward = new ForwardedPortLocal("127.0.0.1", 0, profile.Host, (uint)profile.Port);
             jump.Client.AddForwardedPort(forward);
             forward.Start();
@@ -103,7 +125,7 @@ public sealed class SshConnector
             catch (SshAuthenticationException) when (profile.Auth == AuthKind.Auto && secrets.Password is null && secrets.Keys.Count > 0)
             {
                 // The session's key was refused and no password is saved: ask for it and try again, like OpenSSH.
-                var answer = await _prompts.AskSecretAsync(profile.Name, $"The key was refused. Password for {profile.Username}@{profile.Host}", offerSave: !_store.IsTransient(profile.Id)).ConfigureAwait(false)
+                var answer = await _prompts.AskSecretAsync(profile.Name, $"The key was refused. Password for {profile.Username}@{profile.Host}", offerSave: CanSave(profile)).ConfigureAwait(false)
                              ?? throw new OperationCanceledException("Login cancelled.");
                 secrets.Password = answer.Value;
                 secrets.SavePassword = answer.Save;
@@ -117,13 +139,23 @@ public sealed class SshConnector
         }
 
         // Only save what the user agreed to save, and only after it actually worked.
-        if (secrets.SavePassword && secrets.Password is not null && !_store.IsTransient(profile.Id))
+        if (secrets.SavePassword && secrets.Password is not null && CanSave(profile))
         {
             _vault.Set(SecretKeys.Password(profile.Id), secrets.Password);
-            _store.SetSecretFlags(profile.Id, true, _vault.Has(SecretKeys.Passphrase(profile.Id)), _vault.Has(SecretKeys.PrivateKey(profile.Id)));
+            if (HopOwner(profile) is { } owner)
+            {
+                _store.SetBridgePasswordFlag(owner.SessionId, owner.HopId, true);
+            }
+            else
+            {
+                _store.SetSecretFlags(profile.Id, true, _vault.Has(SecretKeys.Passphrase(profile.Id)), _vault.Has(SecretKeys.PrivateKey(profile.Id)));
+            }
         }
 
-        _store.Touch(profile.Id);
+        if (HopOwner(profile) is null)
+        {
+            _store.Touch(profile.Id);
+        }
 
         SftpClient MakeSftp()
         {
@@ -135,6 +167,29 @@ public sealed class SshConnector
 
         return new SshConnection(profile, client, MakeSftp, groupAddress, jump);
     }
+
+    private const string HopMark = ":hop-";
+
+    /// <summary>A typed-in bridge, as a session of its own for the login code (never stored as one).</summary>
+    private static SessionProfile HopProfile(SessionProfile owner, BridgeHop hop) => new()
+    {
+        Id = BridgeHop.SecretId(owner.Id, hop.Id),
+        Name = $"{owner.Name}: bridge {hop.Host}",
+        Host = hop.Host,
+        Port = hop.Port,
+        Username = hop.Username,
+        Auth = AuthKind.Auto,
+        Advanced = owner.Advanced,
+    };
+
+    private static (string SessionId, string HopId)? HopOwner(SessionProfile p)
+    {
+        var i = p.Id.IndexOf(HopMark, StringComparison.Ordinal);
+        return i < 0 ? null : (p.Id[..i], p.Id[(i + HopMark.Length)..]);
+    }
+
+    /// <summary>Quick-connect sessions save nothing; a typed-in bridge saves like its session.</summary>
+    private bool CanSave(SessionProfile p) => !_store.IsTransient(HopOwner(p)?.SessionId ?? p.Id);
 
     private static async Task<string> ResolveAsync(string host, CancellationToken ct)
     {
@@ -256,7 +311,7 @@ public sealed class SshConnector
         // it up front (keyboard-interactive reuses it for "Password:" prompts).
         if (s.Password is null && (p.Auth == AuthKind.Password || p.Auth == AuthKind.Auto && s.Keys.Count == 0))
         {
-            var answer = await _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: !_store.IsTransient(p.Id)).ConfigureAwait(false)
+            var answer = await _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: CanSave(p)).ConfigureAwait(false)
                          ?? throw new OperationCanceledException("Login cancelled.");
             s.Password = answer.Value;
             s.SavePassword = answer.Save;
@@ -279,10 +334,10 @@ public sealed class SshConnector
             // Saved passphrase no longer matches; ask again.
         }
 
-        var answer = await _prompts.AskSecretAsync(p.Name, "Passphrase for the private key", offerSave: !_store.IsTransient(p.Id)).ConfigureAwait(false)
+        var answer = await _prompts.AskSecretAsync(p.Name, "Passphrase for the private key", offerSave: CanSave(p)).ConfigureAwait(false)
                      ?? throw new OperationCanceledException("Login cancelled.");
         var key = new PrivateKeyFile(new MemoryStream(Encoding.UTF8.GetBytes(keyText)), answer.Value);
-        if (answer.Save && !_store.IsTransient(p.Id))
+        if (answer.Save && CanSave(p) && HopOwner(p) is null)
         {
             _vault.Set(SecretKeys.Passphrase(p.Id), answer.Value);
             _store.SetSecretFlags(p.Id, _vault.Has(SecretKeys.Password(p.Id)), true, _vault.Has(SecretKeys.PrivateKey(p.Id)));
@@ -322,7 +377,7 @@ public sealed class SshConnector
 
                 if (isPassword)
                 {
-                    var typed = _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: !_store.IsTransient(p.Id)).GetAwaiter().GetResult();
+                    var typed = _prompts.AskSecretAsync(p.Name, $"Password for {p.Username}@{p.Host}", offerSave: CanSave(p)).GetAwaiter().GetResult();
                     if (typed is not null)
                     {
                         s.Password = typed.Value;

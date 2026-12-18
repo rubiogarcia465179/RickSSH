@@ -164,6 +164,11 @@ public sealed class ProfileStore
                 s.JumpSessionId = null;
             }
 
+            foreach (var s in _doc.Sessions)
+            {
+                s.Bridges.RemoveAll(b => b.SessionId == id);
+            }
+
             if (removed)
             {
                 SaveLocked();
@@ -209,6 +214,15 @@ public sealed class ProfileStore
     }
 
     public void Touch(string id) => MutateSession(id, s => s.LastConnected = DateTimeOffset.Now);
+
+    public void SetBridgePasswordFlag(string id, string hopId, bool saved) =>
+        MutateSession(id, s =>
+        {
+            foreach (var b in s.Bridges.Where(b => b.Id == hopId))
+            {
+                b.HasSavedPassword = saved;
+            }
+        });
 
     public void SetSecretFlags(string id, bool password, bool passphrase, bool vaultKey) =>
         MutateSession(id, s =>
@@ -447,6 +461,11 @@ public sealed class ProfileStore
                 s.JumpSessionId = null;
             }
 
+            foreach (var s in _doc.Sessions)
+            {
+                s.Bridges.RemoveAll(b => b.SessionId is not null && deletedSessions.Contains(b.SessionId));
+            }
+
             SaveLocked();
         }
 
@@ -599,9 +618,25 @@ public sealed class ProfileStore
             throw new ArgumentException("Port must be between 1 and 65535.");
         }
 
-        if (p.JumpSessionId == p.Id)
+        if (p.JumpSessionId == p.Id || p.Bridges.Any(b => b.SessionId == p.Id))
         {
-            throw new ArgumentException("A session cannot be its own jump host.");
+            throw new ArgumentException("A session cannot be its own SSH bridge.");
+        }
+
+        foreach (var b in p.Bridges)
+        {
+            if (b.SessionId is null && string.IsNullOrWhiteSpace(b.Host))
+            {
+                throw new ArgumentException("Each SSH bridge needs a saved session or a host.");
+            }
+
+            if (b.Port is < 1 or > 65535)
+            {
+                throw new ArgumentException("Bridge port must be between 1 and 65535.");
+            }
+
+            b.Host = b.Host.Trim();
+            b.Username = b.Username.Trim();
         }
 
         p.Host = p.Host.Trim();

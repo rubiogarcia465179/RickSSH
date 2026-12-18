@@ -48,6 +48,8 @@ export interface Profile {
   privateKeyPath?: string | null;
   publicKey?: string | null;
   jumpSessionId?: string | null;
+  /** SSH bridges in order from this PC outwards (replaces jumpSessionId when set). */
+  bridges?: BridgeHop[];
   tunnels: TunnelSpec[];
   x11: X11Settings;
   advanced: AdvancedSettings;
@@ -140,7 +142,25 @@ export interface GeneratedKey {
 }
 
 /** Secrets sent with a profile save: absent = keep, null = delete, string = set. */
+/** A machine on the way: a saved session, or typed in place (its password is in the vault). */
+export interface BridgeHop {
+  id: string;
+  sessionId?: string | null;
+  host: string;
+  port: number;
+  username: string;
+  hasSavedPassword?: boolean;
+}
+
+/** The bridges a session goes through (the list, or the older single bridge). */
+export function routeOf(p: Profile): BridgeHop[] {
+  if (p.bridges?.length) return p.bridges;
+  return p.jumpSessionId ? [{ id: 'jump', sessionId: p.jumpSessionId, host: '', port: 22, username: '' }] : [];
+}
+
 export interface SecretChanges {
+  /** Typed-in bridges: hop id → password (null = forget). */
+  bridges?: Record<string, string | null>;
   password?: string | null;
   passphrase?: string | null;
   privateKey?: string | null;
@@ -163,6 +183,7 @@ export function blankProfile(folderId: string | null, spaceId: string | null = n
     privateKeyPath: null,
     publicKey: null,
     jumpSessionId: null,
+    bridges: [],
     tunnels: [],
     x11: { enabled: false, localDisplay: 0, remoteDisplay: 10 },
     advanced: {
