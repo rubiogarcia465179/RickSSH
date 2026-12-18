@@ -57,6 +57,7 @@ export class SftpPanel {
   private readonly crumbs = h('div', { class: 'crumbs', title: 'Click a folder to go there · click empty space to type a path' });
   private readonly pathInput = h('input', { class: 'input mono path', spellcheck: 'false', hidden: true });
   private readonly list = h('div', { class: 'file-list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true' });
+  private readonly sortHeader = h('div', { class: 'file-row file-head' });
   private readonly transfersEl = h('div', { class: 'transfers' });
   private crumbsToken = 0;
 
@@ -85,6 +86,7 @@ export class SftpPanel {
         h('span', { class: 'spacer' }),
         h('label', { class: 'check mini', title: "Follow the terminal's current folder (cd in the terminal, the files follow)" }, followBox, 'Follow')),
       h('div', { class: 'sftp-path' }, this.serverDot, this.crumbs, this.pathInput),
+      this.sortHeader,
       this.list,
       this.transfersEl);
 
@@ -142,7 +144,37 @@ export class SftpPanel {
   }
 
   private shownEntries(): RemoteEntry[] {
-    return this.app.settings.showHidden ? this.all : this.all.filter((e) => !e.name.startsWith('.'));
+    const shown = this.app.settings.showHidden ? this.all : this.all.filter((e) => !e.name.startsWith('.'));
+    const { fileSort, fileSortDesc } = this.app.settings;
+    const byName = (a: RemoteEntry, b: RemoteEntry) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    const by = fileSort === 'size' ? (a: RemoteEntry, b: RemoteEntry) => a.size - b.size || byName(a, b)
+      : fileSort === 'date' ? (a: RemoteEntry, b: RemoteEntry) => Date.parse(a.modified) - Date.parse(b.modified) || byName(a, b)
+      : byName;
+    // Folders stay on top, like in Explorer; within each group the chosen order.
+    return [...shown].sort((a, b) => a.isDirectory !== b.isDirectory ? (a.isDirectory ? -1 : 1) : (fileSortDesc ? -by(a, b) : by(a, b)));
+  }
+
+  /** Click a column title: sort by it; click it again: the other way round. */
+  private sortBy(key: 'name' | 'size' | 'date'): void {
+    const s = this.app.settings;
+    if (s.fileSort === key) s.fileSortDesc = !s.fileSortDesc;
+    else {
+      s.fileSort = key;
+      s.fileSortDesc = key !== 'name'; // biggest and newest first
+    }
+    this.app.saveSettingsSoon();
+    this.entries = this.shownEntries(); // the selection (by path) stays
+    this.lastClicked = -1;
+    this.render();
+  }
+
+  private renderSortHeader(): void {
+    clear(this.sortHeader);
+    const s = this.app.settings;
+    const col = (key: 'name' | 'size' | 'date', label: string, cls: string) =>
+      h('button', { class: 'file-sort ' + cls + (s.fileSort === key ? ' on' : ''), title: `Sort by ${label.toLowerCase()} (click again to reverse)`, onClick: () => this.sortBy(key) },
+        label + (s.fileSort === key ? (s.fileSortDesc ? ' ↓' : ' ↑') : ''));
+    this.sortHeader.append(h('span'), col('name', 'Name', 'file-name'), col('size', 'Size', 'file-size'), col('date', 'Modified', 'file-date'));
   }
 
   /** Dot files (.cache, .config...) are hidden by default, like in a file manager; Ctrl+H shows them. */
@@ -321,6 +353,7 @@ export class SftpPanel {
 
   private render(): void {
     this.renderCrumbs();
+    this.renderSortHeader();
     clear(this.list);
     this.list.classList.toggle('loading', this.loading);
     if (!this.view) {
@@ -389,22 +422,37 @@ export class SftpPanel {
   /** Running and just-finished transfers, and failed ones until dismissed; nothing otherwise. */
   renderTransfers(): void {
     clear(this.transfersEl);
+    this.xferRows.clear();
     const live = [...this.app.transfers.values()].filter((t) => t.state !== 'failed');
     const items = [...live, ...this.failed];
     for (const t of items) {
-      const pct = t.bytesTotal ? Math.round((t.bytesDone / t.bytesTotal) * 100) : t.state === 'done' ? 100 : 0;
-      this.transfersEl.append(h('div', { class: 'xfer ' + t.state, title: t.destination },
+      const bar = h('span', { style: { width: xferPct(t) + '%' } });
+      const info = h('span', { class: 'xfer-info' }, xferInfo(t));
+      this.xferRows.set(t.id, { bar, info });
+      this.transfersEl.append(h('div', { class: 'xfer ' + t.state, title: t.error ? `${t.destination}\n${t.error}` : t.destination },
         icon(t.direction === 'Upload' ? 'upload' : 'download', 12),
         h('span', { class: 'xfer-label' }, t.label),
-        h('span', { class: 'xfer-bar' }, h('span', { style: { width: pct + '%' } })),
-        h('span', { class: 'xfer-info' }, t.state === 'running' ? `${t.bytesTotal ? pct + '%' : formatBytes(t.bytesDone)} · ${formatBytes(t.bytesPerSecond)}/s` : t.state === 'failed' ? 'failed' : formatBytes(t.bytesTotal)),
+        h('span', { class: 'xfer-bar' }, bar),
+        info,
         t.state === 'running' ? iconButton('close', 'Cancel', () => void rpc('xfer.cancel', { id: t.id }))
           : t.state === 'failed' ? iconButton('close', 'Dismiss', () => {
-            this.failed.splice(this.failed.indexOf(t), 1);
+            const i = this.failed.findIndex((x) => x.id === t.id);
+            if (i >= 0) this.failed.splice(i, 1);
+            this.app.transfers.delete(t.id);
             this.renderTransfers();
           }) : h('span')));
     }
   }
+
+  /** New numbers for a row already shown: the row (and its ✕ button) stays, so clicks land. */
+  updateTransfer(t: TransferProgress): void {
+    const row = this.xferRows.get(t.id);
+    if (!row) return this.renderTransfers();
+    row.bar.style.width = xferPct(t) + '%';
+    row.info.textContent = xferInfo(t);
+  }
+
+  private readonly xferRows = new Map<string, { bar: HTMLElement; info: HTMLElement }>();
 
   // ---------------------------------------------------------------- selection and file actions
 
@@ -661,4 +709,13 @@ export class SftpPanel {
       toast((e as Error).message, 'error');
     }
   }
+}
+
+function xferPct(t: TransferProgress): number {
+  return t.bytesTotal ? Math.round((t.bytesDone / t.bytesTotal) * 100) : t.state === 'done' ? 100 : 0;
+}
+
+function xferInfo(t: TransferProgress): string {
+  if (t.state === 'running') return `${t.bytesTotal ? xferPct(t) + '%' : formatBytes(t.bytesDone)} · ${formatBytes(t.bytesPerSecond)}/s`;
+  return t.state === 'failed' ? 'failed' : formatBytes(t.bytesTotal);
 }

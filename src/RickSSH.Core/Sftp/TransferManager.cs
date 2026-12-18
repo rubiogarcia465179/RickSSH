@@ -194,8 +194,8 @@ public sealed partial class TransferManager
             var sftpFiles = System.Threading.Channels.Channel.CreateUnbounded<LocalTree.Item>();
             var tar = await conn.HasTarAsync().ConfigureAwait(false);
             var producer = tar
-                ? TarUpload.RunAsync(conn, localPaths, remoteDir, report.Add, report.FileDone, item => sftpFiles.Writer.TryWrite(item), stop.Token)
-                : WalkForSftpAsync(conn, localPaths, remoteDir, sftpFiles.Writer, stop.Token);
+                ? TarUpload.RunAsync(conn, localPaths, remoteDir, report.Add, report.FileDone, item => sftpFiles.Writer.TryWrite(item), report.Skip, stop.Token)
+                : WalkForSftpAsync(conn, localPaths, remoteDir, sftpFiles.Writer, report.Skip, stop.Token);
             var consumer = SftpFilesAsync(conn, sftpFiles.Reader, remoteDir, tar, report, stop.Token);
             // Whichever fails first stops the other.
             _ = producer.ContinueWith(t =>
@@ -245,15 +245,19 @@ public sealed partial class TransferManager
     }
 
     /// <summary>Without tar: folders are created as they are reached (parents first), every file goes to SFTP.</summary>
-    private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, CancellationToken ct)
+    private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, Action<string, string> skip, CancellationToken ct)
     {
         var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false)
             ?? throw new IOException("This server offers neither SFTP nor tar, so files can't be sent to it.");
         await SftpOps.MkdirsAsync(sftp, remoteDir, ct).ConfigureAwait(false);
-        foreach (var item in LocalTree.Walk(localPaths))
+        foreach (var item in LocalTree.Walk(localPaths, skip))
         {
             ct.ThrowIfCancellationRequested();
-            if (item.IsDirectory)
+            if (item.Link is not null)
+            {
+                skip(item.Relative, "a link (this server has no tar to recreate it)");
+            }
+            else if (item.IsDirectory)
             {
                 await SftpOps.MkdirAsync(sftp, RemotePath.Combine(remoteDir, item.Relative), ct).ConfigureAwait(false);
             }
@@ -288,7 +292,7 @@ public sealed partial class TransferManager
             await foreach (var job in files.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 var target = RemotePath.Parent(RemotePath.Combine(remoteDir, job.Relative));
-                await TarUpload.RunAsync(conn, [job.Local], target, report.Add, report.FileDone, _ => { }, ct, long.MaxValue).ConfigureAwait(false);
+                await TarUpload.RunAsync(conn, [job.Local], target, report.Add, report.FileDone, _ => { }, report.Skip, ct, long.MaxValue).ConfigureAwait(false);
             }
 
             return;
@@ -308,8 +312,19 @@ public sealed partial class TransferManager
                     await made.GetOrAdd(parentDir, d => SftpOps.MkdirsAsync(sftp, d, ct2)).ConfigureAwait(false);
                 }
 
+                FileStream fs;
+                try
+                {
+                    fs = new FileStream(job.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, DiskBuffer, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    report.Skip(job.Relative, ex.Message);
+                    return;
+                }
+
+                await using var _fs = fs;
                 inFlight[remote] = 0;
-                await using var fs = new FileStream(job.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, DiskBuffer, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 // On the thread pool: after an SFTP reply (the folder above) this code runs on SSH.NET's
                 // receive thread, and an upload started there blocks the replies it waits for.
                 await Task.Run(() => sftp.UploadFileAsync(fs, remote, true, new Inline<UploadFileProgressReport>(r =>
@@ -420,7 +435,7 @@ public sealed partial class TransferManager
                 await body(reporter, cts.Token).ConfigureAwait(false);
                 // Off SSH.NET's receive thread before telling anyone: a listener that waits on SSH there would block it.
                 await Task.Yield();
-                reporter.Finish("done", null);
+                reporter.Finish("done", reporter.SkippedSummary());
                 onDone?.Invoke(id);
             }
             catch (OperationCanceledException)
@@ -447,6 +462,8 @@ public sealed partial class TransferManager
         private int _filesDone;
         private int _filesTotal;
         private long _lastEmit;
+        private bool _finished;
+        private readonly ConcurrentQueue<(string Name, string Why)> _skipped = new();
 
         /// <summary>Shows the transfer at once, before its size is known.</summary>
         public void Begin() => Emit("running", null, force: true);
@@ -471,10 +488,36 @@ public sealed partial class TransferManager
 
         public void FileDone() => Interlocked.Increment(ref _filesDone);
 
-        public void Finish(string state, string? error) => Emit(state, error, force: true);
+        /// <summary>A file left out (could not be read); the transfer goes on and lists these at the end.</summary>
+        public void Skip(string name, string why) => _skipped.Enqueue((name, why));
+
+        /// <summary>"2 items left out: a (why), b (why)", or null when nothing was.</summary>
+        public string? SkippedSummary()
+        {
+            var all = _skipped.ToArray();
+            if (all.Length == 0)
+            {
+                return null;
+            }
+
+            var shown = string.Join(", ", all.Take(5).Select(s => $"{s.Name} ({s.Why.TrimEnd('.')})"));
+            return $"{all.Length} item{(all.Length == 1 ? "" : "s")} left out: {shown}{(all.Length > 5 ? ", …" : "")}";
+        }
+
+        public void Finish(string state, string? error)
+        {
+            Volatile.Write(ref _finished, true);
+            Emit(state, error, force: true);
+        }
 
         private void Emit(string state, string? error, bool force)
         {
+            // A late progress report (another thread) must not bring a finished transfer back to "running".
+            if (!force && Volatile.Read(ref _finished))
+            {
+                return;
+            }
+
             var now = _clock.ElapsedMilliseconds;
             var last = Interlocked.Read(ref _lastEmit);
             if (!force && (now - last < 100 || Interlocked.CompareExchange(ref _lastEmit, now, last) != last))

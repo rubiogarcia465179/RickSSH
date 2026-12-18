@@ -40,6 +40,9 @@ export interface Settings {
   autoOpenFiles: boolean;
   /** Show dot files (.cache, .config...) in the file explorer. */
   showHidden: boolean;
+  /** Files panel order: by name, size or date (folders always first), and whether reversed. */
+  fileSort: 'name' | 'size' | 'date';
+  fileSortDesc: boolean;
   /** Colour ERROR (red) and WARN (yellow) words in terminal output. */
   highlightKeywords: boolean;
   /** The server's CPU, memory and disk in the status bar (Linux servers). */
@@ -78,6 +81,8 @@ export const DEFAULT_SETTINGS: Settings = {
   activeSpace: null,
   autoOpenFiles: true,
   showHidden: false,
+  fileSort: 'name',
+  fileSortDesc: false,
   highlightKeywords: true,
   serverStats: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened

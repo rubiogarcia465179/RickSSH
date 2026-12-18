@@ -196,15 +196,26 @@ export class App {
       }
     });
     on('xfer', (p: TransferProgress) => {
+      // Progress of a transfer already shown: only its numbers change. Redrawing the rows ten times
+      // a second would replace the ✕ buttons between mouse down and up, so clicks on them got lost.
+      const known = this.transfers.get(p.id);
+      if (known && known.state !== 'running') return; // finished already: a late report changes nothing
+      if (known && p.state === 'running') {
+        this.transfers.set(p.id, p);
+        this.sftp.updateTransfer(p);
+        this.updateStatusXfer();
+        return;
+      }
       this.transfers.set(p.id, p);
       this.sftp.noteTransfer(p);
       if (p.state === 'failed') toast(`${p.direction} of ${p.label} failed: ${p.error}`, 'error', 6000);
+      if (p.state === 'done' && p.error) toast(`${p.direction === 'Upload' ? 'Uploaded' : 'Downloaded'} ${p.label}, but ${p.error}`, 'error', 12000);
       if (p.state === 'done') {
         const where = p.destination.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
         const speed = p.bytesTotal >= 4 << 20 ? ` at ${formatBytes(p.bytesPerSecond)}/s` : '';
-        toast(`${p.direction === 'Upload' ? 'Uploaded' : 'Downloaded'} ${p.label} (${formatBytes(p.bytesTotal)}) → …/${where}${speed}`, 'success');
+        if (!p.error) toast(`${p.direction === 'Upload' ? 'Uploaded' : 'Downloaded'} ${p.label} (${formatBytes(p.bytesTotal)}) → …/${where}${speed}`, 'success');
         setTimeout(() => {
-          this.transfers.delete(p.id);
+          if (this.transfers.get(p.id) === p) this.transfers.delete(p.id);
           this.sftp.renderTransfers();
           this.renderStatus();
         }, 8000);
@@ -1371,16 +1382,33 @@ export class App {
     this.status.append(h('span', { class: 'spacer' }));
     if (v?.state === 'open' && v.stats && this.settings.serverStats) this.status.append(this.statsView(v.stats));
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');
+    this.statusXferText = null;
     if (running.length) {
-      const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
-      const done = running.reduce((s, t) => s + t.bytesDone, 0);
-      const total = running.reduce((s, t) => s + t.bytesTotal, 0);
+      this.statusXferText = h('span', {}, this.statusXferLine());
       this.status.append(h('span', { class: 'status-xfer', title: 'Show them (bottom of Files)', onClick: () => {
         if (this.settings.leftHidden) this.toggleLeft();
         this.sftp.show(true, 'files');
-      } }, icon('upload', 12), `${running.length} transfer(s)${total ? ` · ${Math.round((done / total) * 100)}%` : ''} · ${formatBytes(speed)}/s`),
-      iconButton('close', running.length === 1 ? `Cancel ${running[0].label}` : `Cancel all ${running.length} transfers`, () => running.forEach((t) => void rpc('xfer.cancel', { id: t.id })), 'status-xfer-cancel'));
+      } }, icon('upload', 12), this.statusXferText),
+      // Cancels what is running when clicked (not only what ran when the bar was drawn).
+      iconButton('close', running.length === 1 ? `Cancel ${running[0].label}` : `Cancel all ${running.length} transfers`,
+        () => [...this.transfers.values()].filter((t) => t.state === 'running').forEach((t) => void rpc('xfer.cancel', { id: t.id })), 'status-xfer-cancel'));
     }
+  }
+
+  /** The status bar's transfer text; progress updates only change this. */
+  private statusXferText: HTMLElement | null = null;
+
+  private statusXferLine(): string {
+    const running = [...this.transfers.values()].filter((t) => t.state === 'running');
+    const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
+    const done = running.reduce((s, t) => s + t.bytesDone, 0);
+    const total = running.reduce((s, t) => s + t.bytesTotal, 0);
+    return `${running.length} transfer(s)${total ? ` · ${Math.round((done / total) * 100)}%` : ''} · ${formatBytes(speed)}/s`;
+  }
+
+  private updateStatusXfer(): void {
+    if (this.statusXferText?.isConnected) this.statusXferText.textContent = this.statusXferLine();
+    else this.renderStatus();
   }
 
 

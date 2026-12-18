@@ -33,6 +33,14 @@ if (folderMode)
     args = args[1..];
 }
 
+// --upload <local folder>: upload that folder the way the Files panel does, and report the outcome.
+string? uploadPath = null;
+if (args.Length > 1 && args[0] == "--upload")
+{
+    uploadPath = args[1];
+    args = args[2..];
+}
+
 if (args.Length < 4)
 {
     Console.Error.WriteLine("usage: RickSSH.Bench <host> <port> <user> <private-key-file> [MiB=256]");
@@ -64,6 +72,27 @@ var t1 = await mgr.OpenTerminalAsync(profile.Id, 200, 50, false, default);
 results.Add(("Connect: TCP + key exchange + auth + shell channel", $"{sw.Elapsed.TotalMilliseconds:F0} ms"));
 sink.WaitQuiet(t1.Id, 300);
 results.Add(("Key exchange / host key / cipher", $"{t1.KeyExchange}{(t1.PostQuantum ? " (post-quantum hybrid)" : "")} / {t1.HostKeyAlgorithm} / {t1.Cipher}"));
+
+if (uploadPath is not null)
+{
+    var tm = new TransferManager();
+    var fin = new TaskCompletionSource<TransferProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
+    tm.Progress += p =>
+    {
+        if (p.State != "running")
+        {
+            fin.TrySetResult(p);
+        }
+    };
+    var upConn = mgr.Get(t1.Id)!.Connection;
+    await upConn.RunAsync("rm -rf /tmp/rickssh-upload-test");
+    sw.Restart();
+    tm.Upload(upConn, [uploadPath], "/tmp/rickssh-upload-test");
+    var r = await fin.Task;
+    Console.WriteLine($"state={r.State} files={r.FilesDone}/{r.FilesTotal} bytes={r.BytesDone}/{r.BytesTotal} secs={sw.Elapsed.TotalSeconds:F1} error={r.Error}");
+    Directory.Delete(work, true);
+    return r.State == "done" ? 0 : 1;
+}
 
 if (folderMode)
 {

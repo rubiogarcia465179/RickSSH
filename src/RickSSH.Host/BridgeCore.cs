@@ -91,6 +91,28 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     /// <paramref name="droppedPaths"/> carries real file paths when the host can provide them
     /// (WebView2 on Windows).
     /// </summary>
+    /// <summary>
+    /// A dropped path that is really there: a file, a folder, or a link, even one whose target is
+    /// missing or that Windows can't open (the Linux links of a WSL folder).
+    /// </summary>
+    internal static bool LocalExists(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public void OnMessage(string msg, IReadOnlyList<string>? droppedPaths = null)
     {
         if (msg.Length > 2 && msg[0] == '\u0001')
@@ -117,7 +139,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 // Windows/WebView2: real paths came with the message. Virtual files (a photo dragged
                 // from a browser, WhatsApp, Outlook or the Photos app) have none: ask the UI for their bytes.
                 var expected = root.TryGetProperty("count", out var cnt) && cnt.TryGetInt32(out var c) ? c : droppedPaths?.Count ?? 0;
-                var real = droppedPaths?.Where(p => !string.IsNullOrEmpty(p) && (File.Exists(p) || Directory.Exists(p))).ToList() ?? [];
+                var real = droppedPaths?.Where(LocalExists).ToList() ?? [];
                 if (expected > 0 && real.Count < expected && OptStr(root, "token") is { } token)
                 {
                     PostEvent("dropBytes", new { token });
@@ -130,7 +152,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 break;
             case "dropPaths":
                 // Linux: the file manager gave file:// URIs, so we still have real paths.
-                _ = SafeUploadAsync(Str(root, "term"), StrList(root, "paths").Where(p => File.Exists(p) || Directory.Exists(p)).ToList(), OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                _ = SafeUploadAsync(Str(root, "term"), StrList(root, "paths").Where(LocalExists).ToList(), OptStr(root, "dir"), OptStr(root, "fallbackDir"));
                 break;
             case "blob":
                 // macOS (and any web view without paths): the UI streams the dropped files' bytes.

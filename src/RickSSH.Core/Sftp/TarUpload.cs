@@ -7,27 +7,46 @@ namespace RickSSH.Core.Sftp;
 internal static class LocalTree
 {
     /// <param name="Relative">Path below the target folder, with '/' ("project/src/a.ts").</param>
-    public readonly record struct Item(string Local, string Relative, bool IsDirectory, long Size, DateTime ModifiedUtc);
+    /// <param name="Link">Set for a symbolic link that is sent as a link: its target, relative, with '/'.</param>
+    public readonly record struct Item(string Local, string Relative, bool IsDirectory, long Size, DateTime ModifiedUtc, string? Link = null);
 
     /// <summary>
-    /// Each folder, then its files, then its subfolders. Links to folders (and Windows junctions)
-    /// inside a folder are not followed: they can loop. Links to files are uploaded as files.
+    /// Each folder, then its files, then its subfolders. Links whose target is relative
+    /// (node_modules/.bin/vite -> ../vite/bin/vite.js) are sent as links, also the Linux links of a
+    /// WSL folder, which Windows itself can't read. Other links to folders (and Windows junctions)
+    /// are not followed: they can loop. Other links to files are uploaded as files.
+    /// A folder that can't be listed is reported to <paramref name="skip"/> and left out.
     /// </summary>
-    public static IEnumerable<Item> Walk(IReadOnlyList<string> roots)
+    public static IEnumerable<Item> Walk(IReadOnlyList<string> roots, Action<string, string>? skip = null)
     {
         foreach (var root in roots)
         {
             var trimmed = root.TrimEnd('\\', '/');
             var name = Path.GetFileName(trimmed);
+            var rootInfo = new FileInfo(trimmed);
+            // A link that isn't a folder Windows can open: a file link, a broken one, a WSL link.
+            if (!Directory.Exists(trimmed) && TryAttributes(trimmed)?.HasFlag(FileAttributes.ReparsePoint) == true)
+            {
+                // A dropped link (also a broken one, or a WSL link Windows can't open) goes as a link.
+                var parentDir = Path.GetDirectoryName(trimmed);
+                var targets = parentDir is null ? null : WslLinks.Targets(parentDir, [rootInfo]);
+                if (LinkItem(rootInfo, name, targets) is { } rootLink)
+                {
+                    yield return rootLink;
+                    continue;
+                }
+            }
+
             if (File.Exists(trimmed))
             {
                 var fi = new FileInfo(trimmed);
-                yield return new Item(trimmed, name, false, FileLength(fi), fi.LastWriteTimeUtc);
+                yield return LinkItem(fi, name, null) ?? new Item(trimmed, name, false, FileLength(fi), fi.LastWriteTimeUtc);
                 continue;
             }
 
             if (!Directory.Exists(trimmed))
             {
+                skip?.Invoke(name, "not found");
                 continue;
             }
 
@@ -36,14 +55,31 @@ internal static class LocalTree
             while (stack.Count > 0)
             {
                 var (dir, rel) = stack.Pop();
+                List<FileSystemInfo> entries;
+                try
+                {
+                    entries = dir.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false }).ToList();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    skip?.Invoke(rel + "/", ex.Message);
+                    continue;
+                }
+
                 yield return new Item(dir.FullName, rel, true, 0, dir.LastWriteTimeUtc);
+                var wslTargets = WslLinks.Targets(dir.FullName, entries);
                 var subdirs = new List<(DirectoryInfo, string)>();
-                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false }))
+                foreach (var e in entries)
                 {
                     var childRel = rel + "/" + e.Name;
-                    if (e is DirectoryInfo d)
+                    var isLink = e.LinkTarget is not null || e.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                    if (isLink && LinkItem(e, childRel, wslTargets) is { } link)
                     {
-                        if (d.LinkTarget is null && !d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        yield return link;
+                    }
+                    else if (e is DirectoryInfo d)
+                    {
+                        if (!isLink)
                         {
                             subdirs.Add((d, childRel));
                         }
@@ -62,15 +98,156 @@ internal static class LocalTree
         }
     }
 
+    private static FileAttributes? TryAttributes(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A link with a relative target, as a link item; null for anything else.</summary>
+    private static Item? LinkItem(FileSystemInfo e, string rel, Dictionary<string, string>? wslTargets)
+    {
+        string? target;
+        try
+        {
+            target = e.LinkTarget;
+            if (target is not null && OperatingSystem.IsWindows())
+            {
+                target = target.Replace('\\', '/');
+            }
+        }
+        catch (IOException)
+        {
+            target = null;
+        }
+
+        if (target is null && wslTargets is not null)
+        {
+            wslTargets.TryGetValue(e.Name, out target);
+        }
+        if (string.IsNullOrEmpty(target) || target.StartsWith('/') || target.Contains(':'))
+        {
+            return null;
+        }
+
+        return new Item(e.FullName, rel, false, 0, e.LastWriteTimeUtc, target);
+    }
+
     /// <summary>The size of what reading the file gives (a link's target, not the link).</summary>
     private static long FileLength(FileInfo f)
     {
-        if (f.LinkTarget is null)
+        try
         {
-            return f.Length;
+            if (f.LinkTarget is null)
+            {
+                return f.Length;
+            }
+
+            return f.ResolveLinkTarget(true) is FileInfo target && target.Exists ? target.Length : 0;
+        }
+        catch (IOException)
+        {
+            return 0; // reading it will tell what is wrong
+        }
+    }
+}
+
+/// <summary>
+/// The targets of Linux links in a WSL folder opened from Windows (\\wsl.localhost\Ubuntu\...).
+/// Windows shows those links as files it can't open or read, so WSL itself is asked: one
+/// <c>wsl.exe readlink</c> per folder that has such links (node_modules/.bin), none otherwise.
+/// </summary>
+internal static class WslLinks
+{
+    /// <summary>Name -> target for the links among <paramref name="entries"/>; null when there are none.</summary>
+    public static Dictionary<string, string>? Targets(string dir, List<FileSystemInfo> entries)
+    {
+        if (!OperatingSystem.IsWindows() || Split(dir) is not var (distro, linuxDir))
+        {
+            return null;
         }
 
-        return f.ResolveLinkTarget(true) is FileInfo target && target.Exists ? target.Length : 0;
+        var names = entries.Where(e => e.Attributes.HasFlag(FileAttributes.ReparsePoint) && SafeLinkTarget(e) is null).Select(e => e.Name).ToList();
+        if (names.Count == 0)
+        {
+            return null;
+        }
+
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var chunk in names.Chunk(200))
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo("wsl.exe")
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                };
+                foreach (var arg in new[] { "-d", distro, "--cd", linuxDir, "--exec", "sh", "-c", "for f; do printf '%s\\0' \"$(readlink -- \"$f\")\"; done", "sh" }.Concat(chunk))
+                {
+                    psi.ArgumentList.Add(arg);
+                }
+
+                using var p = System.Diagnostics.Process.Start(psi)!;
+                _ = p.StandardError.ReadToEndAsync();
+                var output = p.StandardOutput.ReadToEnd().Split('\0');
+                if (!p.WaitForExit(30_000))
+                {
+                    p.Kill();
+                    break;
+                }
+
+                for (var i = 0; i < chunk.Length && i < output.Length; i++)
+                {
+                    if (output[i].Length > 0)
+                    {
+                        found[chunk[i]] = output[i];
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // No wsl.exe: the links are reported as left out, the rest goes on.
+        }
+
+        return found;
+    }
+
+    /// <summary>\\wsl.localhost\Ubuntu\home\me (or \\wsl$\...) -> ("Ubuntu", "/home/me"); null for other paths.</summary>
+    internal static (string Distro, string LinuxPath)? Split(string path)
+    {
+        foreach (var prefix in new[] { @"\\wsl.localhost\", @"\\wsl$\" })
+        {
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = path[prefix.Length..].Split('\\', 2);
+                return rest[0].Length == 0 ? null : (rest[0], "/" + (rest.Length > 1 ? rest[1].Replace('\\', '/').TrimEnd('/') : ""));
+            }
+        }
+
+        return null;
+    }
+
+    private static string? SafeLinkTarget(FileSystemInfo e)
+    {
+        try
+        {
+            return e.LinkTarget;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 }
 
@@ -87,17 +264,18 @@ internal static class TarUpload
 
     /// <param name="bigFile">Gets the files over <see cref="TransferManager.BigFile"/>: they go by SFTP meanwhile.</param>
     /// <param name="bigFileLimit">Files over this size go to <paramref name="bigFile"/>; long.MaxValue sends everything here.</param>
-    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, CancellationToken ct, long bigFileLimit = TransferManager.BigFile)
+    /// <param name="skip">Gets each file that can't be read (name, why): it is left out, the rest goes on.</param>
+    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, Action<string, string> skip, CancellationToken ct, long bigFileLimit = TransferManager.BigFile)
     {
         using var readers = new SemaphoreSlim(ReadAheadParallel);
-        await using var items = ReadAhead(roots, readers, ct).GetAsyncEnumerator(ct);
+        await using var items = ReadAhead(roots, readers, skip, ct).GetAsyncEnumerator(ct);
         // The tar stream starts with the first thing it carries: big files alone (one dropped video)
         // need no tar at all, and the server's tar would wait forever on an empty stream.
         while (await items.MoveNextAsync().ConfigureAwait(false))
         {
             if (items.Current.Item.IsDirectory || items.Current.Item.Size <= bigFileLimit)
             {
-                await StreamAsync(conn, items, remoteDir, addBytes, fileDone, bigFile, bigFileLimit, ct).ConfigureAwait(false);
+                await StreamAsync(conn, items, remoteDir, addBytes, fileDone, bigFile, skip, bigFileLimit, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -106,7 +284,7 @@ internal static class TarUpload
     }
 
     /// <summary>Streams <paramref name="items"/> into <c>tar -x</c>, starting with the current one.</summary>
-    private static async Task StreamAsync(SshConnection conn, IAsyncEnumerator<(LocalTree.Item Item, Task<byte[]>? Data)> items, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, long bigFileLimit, CancellationToken ct)
+    private static async Task StreamAsync(SshConnection conn, IAsyncEnumerator<(LocalTree.Item Item, Task<byte[]>? Data)> items, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, Action<string, string> skip, long bigFileLimit, CancellationToken ct)
     {
         var dir = RemotePath.ShellQuote(remoteDir);
         using var cmd = conn.Client.CreateCommand($"mkdir -p -- {dir} && cd -- {dir} && exec tar -xf -");
@@ -152,18 +330,42 @@ internal static class TarUpload
                             continue;
                         }
 
+                        if (item.Link is not null)
+                        {
+                            await tar.WriteEntryAsync(new GnuTarEntry(TarEntryType.SymbolicLink, item.Relative)
+                            {
+                                LinkName = item.Link,
+                                Mode = (UnixFileMode)0b111_111_111,
+                                ModificationTime = item.ModifiedUtc,
+                            }, ct).ConfigureAwait(false);
+                            fileDone();
+                            continue;
+                        }
+
                         if (item.Size > bigFileLimit)
                         {
                             bigFile(item);
                             continue;
                         }
 
+                        // A file that can't be read (gone, locked, a broken link) is left out; the rest goes on.
+                        Stream source;
+                        try
+                        {
+                            var bytes = preread is null ? null : await preread.ConfigureAwait(false);
+                            source = bytes is null
+                                ? new FileStream(item.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan)
+                                : new MemoryStream(bytes, writable: false);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            skip(item.Relative, ex.Message);
+                            continue;
+                        }
+
                         recent.Add((item.Relative, sent));
                         recent.RemoveAll(r => r.Start < sent - CancelWindow);
-                        var bytes = preread is null ? null : await preread.ConfigureAwait(false);
-                        await using Stream source = bytes is null
-                            ? new FileStream(item.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan)
-                            : new MemoryStream(bytes, writable: false);
+                        await using var _source = source;
                         // The size goes in the header: a file that changed size since it was listed uses its size now.
                         await using var data = new CountingStream(source, n =>
                         {
@@ -230,18 +432,18 @@ internal static class TarUpload
     /// slow part on Windows (the antivirus scans it, about 2 ms a file), so reading one at a time
     /// would make a folder of small files slower than the network.
     /// </summary>
-    private static async IAsyncEnumerable<(LocalTree.Item Item, Task<byte[]>? Data)> ReadAhead(IReadOnlyList<string> roots, SemaphoreSlim readers, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    private static async IAsyncEnumerable<(LocalTree.Item Item, Task<byte[]>? Data)> ReadAhead(IReadOnlyList<string> roots, SemaphoreSlim readers, Action<string, string> skip, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var queue = System.Threading.Channels.Channel.CreateBounded<(LocalTree.Item, Task<byte[]>?)>(ReadAheadDepth);
         var producer = Task.Run(async () =>
         {
             try
             {
-                foreach (var item in LocalTree.Walk(roots))
+                foreach (var item in LocalTree.Walk(roots, skip))
                 {
                     ct.ThrowIfCancellationRequested();
                     Task<byte[]>? data = null;
-                    if (!item.IsDirectory && item.Size <= ReadAheadMax)
+                    if (!item.IsDirectory && item.Link is null && item.Size <= ReadAheadMax)
                     {
                         await readers.WaitAsync(ct).ConfigureAwait(false);
                         data = Task.Run(() =>
