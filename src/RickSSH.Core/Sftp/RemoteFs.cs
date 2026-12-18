@@ -141,6 +141,74 @@ public static class RemoteFs
         };
     }
 
+    /// <summary>Reads a whole (small) file, e.g. to edit it on this PC.</summary>
+    public static async Task<byte[]> ReadFileAsync(SshConnection conn, string path, long maxBytes, CancellationToken ct = default)
+    {
+        using var buffer = new MemoryStream();
+        var sftp = await TrySftpAsync(conn).ConfigureAwait(false);
+        if (sftp is not null)
+        {
+            if ((await sftp.GetAttributesAsync(path, ct).ConfigureAwait(false)).Size > maxBytes)
+            {
+                throw new IOException($"{RemotePath.Name(path)} is larger than {maxBytes >> 20} MB.");
+            }
+
+            await sftp.DownloadFileAsync(path, buffer, ct).ConfigureAwait(false);
+            return buffer.ToArray();
+        }
+
+        // head -c stops a file that is too big from filling this PC's memory; one byte more tells.
+        using var cmd = conn.Client.CreateCommand($"head -c {maxBytes + 1} -- {RemotePath.ShellQuote(path)}");
+        var exec = cmd.ExecuteAsync(ct);
+        await cmd.OutputStream.CopyToAsync(buffer, ct).ConfigureAwait(false);
+        await exec.ConfigureAwait(false);
+        if (cmd.ExitStatus is { } code && code != 0)
+        {
+            throw new IOException(ShellError(cmd.Error, code, "Can't read " + RemotePath.Name(path)));
+        }
+
+        if (buffer.Length > maxBytes)
+        {
+            throw new IOException($"{RemotePath.Name(path)} is larger than {maxBytes >> 20} MB.");
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Replaces a file's contents, keeping its owner and permissions (a script stays executable,
+    /// a key stays private). Over the shell the bytes go to a temporary file next to it first, so
+    /// a full disk or a lost connection leaves the original as it was.
+    /// </summary>
+    public static async Task WriteFileAsync(SshConnection conn, string path, byte[] data, CancellationToken ct = default)
+    {
+        var sftp = await TrySftpAsync(conn).ConfigureAwait(false);
+        if (sftp is not null)
+        {
+            using var source = new MemoryStream(data, writable: false);
+            await sftp.UploadFileAsync(source, path, true, null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var q = RemotePath.ShellQuote(path);
+        var script = $"p={q}; t=\"$p.rickssh-$$\"; " +
+                     "if ! cat > \"$t\"; then rm -f \"$t\"; exit 1; fi; " +
+                     $"if [ $(( $(wc -c < \"$t\") )) -ne {data.Length} ]; then rm -f \"$t\"; echo 'Not saved: the server could not store the whole file (disk full?)' >&2; exit 1; fi; " +
+                     "cat \"$t\" > \"$p\" && rm -f \"$t\"";
+        using var cmd = conn.Client.CreateCommand(script);
+        var exec = cmd.ExecuteAsync(ct);
+        await using (var input = cmd.CreateInputStream())
+        {
+            await input.WriteAsync(data, ct).ConfigureAwait(false);
+        }
+
+        await exec.ConfigureAwait(false);
+        if (cmd.ExitStatus is { } code && code != 0)
+        {
+            throw new IOException(ShellError(cmd.Error, code, "Not saved"));
+        }
+    }
+
     // ---------------------------------------------------------------- listing over the shell
 
     private const string LinksMarker = "::rickssh-dir-links::";

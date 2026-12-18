@@ -39,6 +39,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private readonly SessionManager _sessions;
     private readonly TransferManager _transfers = new();
     private readonly OutputHub _output;
+    private readonly RemoteEditor _editor;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _asks = new();
     private readonly ConcurrentDictionary<string, BlobUpload> _blobs = new();
     private int _askSeq;
@@ -52,6 +53,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         _sessions = new SessionManager(new SshConnector(_s.Profiles, _s.Vault, _s.KnownHosts, this), _s.Profiles, this);
         _sessions.ConnectionLost += (profileId, ex) => PostEvent("connLost", new { profileId, message = ex.Message });
         _transfers.Progress += p => PostEvent("xfer", p);
+        _editor = new RemoteEditor(_paths.TempDir, (level, text) => PostEvent("toast", new { level, text }));
         _s.Profiles.Changed += () => PostEvent("profiles", new { doc = _s.Profiles.Snapshot() });
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
     }
@@ -413,6 +415,15 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "sftp.delete":
                 await RemoteFs.DeleteAsync(Term(p).Connection, StrList(p, "paths"));
                 return null;
+
+            case "file.edit":
+            {
+                // Edit on this PC (VS Code, with your extensions); every save goes back to the server.
+                var term = Term(p);
+                var local = await _editor.OpenAsync(term.Connection, Str(p, "path"));
+                var vsCode = VsCodeLauncher.OpenLocalFile(local, _ui.OsName, OptStr(p, "codePath"));
+                return new { local, vsCode };
+            }
 
             case "sftp.upload":
                 return await UploadAsync(Str(p, "term"), StrList(p, "paths"), OptStr(p, "dir"), null);
@@ -836,6 +847,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     public void Dispose()
     {
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        _editor.Dispose();
         _sessions.Dispose();
     }
 }

@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Double-click a file to edit it in your own VS Code** (with all your extensions): RickSSH copies it to this PC,
+  opens it, and writes every save back to the server, keeping its owner and permissions. Works on servers without
+  SFTP too (Junos routers), and nothing is installed on the server. Files over 20 MB still download; right-click ›
+  *Edit in VS Code* does the same as the double-click. Without VS Code, the file opens in your default app.
 - **Files on servers without SFTP** (Junos routers and other locked-down devices, nothing to change on them): when
   the server refuses SFTP, the files panel works over plain shell commands on a separate channel (`stat`, `mkdir`,
   `mv`, `rm`, `tar`), never typed into your terminal. Browse, drag and drop from your PC, move/copy between folders,

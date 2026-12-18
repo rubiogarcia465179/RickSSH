@@ -42,6 +42,32 @@ public static class VsCodeLauncher
         return $"vscode-remote://ssh-remote+{authority}{path}";
     }
 
+    /// <summary>
+    /// Opens a file on this PC in VS Code; without VS Code, in the app the system uses for it.
+    /// Returns false in that second case.
+    /// </summary>
+    public static bool OpenLocalFile(string file, string os, string? customPath = null)
+    {
+        var exe = customPath is { Length: > 0 } && File.Exists(customPath) ? customPath : Find(os);
+        if (exe is null)
+        {
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+            return false;
+        }
+
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+        if (os == "macos" && exe == "open")
+        {
+            psi.ArgumentList.Add("-b");
+            psi.ArgumentList.Add("com.microsoft.VSCode");
+            psi.ArgumentList.Add("--args");
+        }
+
+        psi.ArgumentList.Add(file);
+        Process.Start(psi);
+        return true;
+    }
+
     public static void Open(SessionProfile p, string folder, string os, string? customPath = null)
     {
         if (p.JumpSessionId is not null)
