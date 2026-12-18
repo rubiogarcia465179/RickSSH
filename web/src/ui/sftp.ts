@@ -11,6 +11,8 @@ const join = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : di
 const parent = (p: string) => (p === '/' ? '/' : p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/');
 /** Files dragged inside the panel (to another folder); the terminal and workspace ignore it. */
 const FILES_MIME = 'application/x-rickssh-files';
+/** Files up to this size open for editing on a double-click (as on the host, RemoteEditor.MaxBytes). */
+const EDIT_MAX = 20 * 1024 * 1024;
 
 /** Files copied (Ctrl+C) or cut (Ctrl+X) in the panel, waiting for Ctrl+V in another folder. */
 type FileClip = { term: string; paths: string[]; move: boolean };
@@ -429,9 +431,23 @@ export class SftpPanel {
     return this.entries.filter((e) => this.selected.has(e.path));
   }
 
+  /** Folders open; files open for editing on this PC (VS Code) unless they are big (those download). */
   private async open(e: RemoteEntry): Promise<void> {
     if (e.isDirectory) return this.navigate(e.path);
-    await this.download([e.path]);
+    if (e.size > EDIT_MAX) return this.download([e.path]);
+    await this.edit(e);
+  }
+
+  /** Copies the file to this PC, opens it in VS Code; each save is written back to the server. */
+  private async edit(e: RemoteEntry): Promise<void> {
+    if (!this.view?.info) return;
+    toast(`Opening ${e.name}…`);
+    try {
+      const r = await rpc<{ vsCode: boolean }>('file.edit', { term: this.view.info.id, path: e.path, codePath: this.app.settings.codePath || null });
+      toast(`${e.name} opened${r.vsCode ? ' in VS Code' : ''}: every save goes back to the server`, 'success', 4000);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    }
   }
 
   private async download(paths: string[], chooseFolder = false): Promise<void> {
@@ -490,6 +506,7 @@ export class SftpPanel {
     const one = items.length === 1 ? items[0] : null;
     contextMenu(e.clientX, e.clientY, [
       ...(one?.isDirectory ? [{ label: 'Open in Visual Studio Code', hint: this.app.settings.shortcuts.openVsCode, action: () => void this.app.openVsCode(this.view, one.path) }, { separator: true, label: '' }] : []),
+      ...(one && !one.isDirectory ? [{ label: 'Edit in VS Code (saves go to the server)', hint: 'double-click', disabled: one.size > EDIT_MAX, action: () => void this.edit(one) }] : []),
       { label: one?.isDirectory ? 'Open' : 'Download to Downloads', action: () => (one?.isDirectory ? void this.navigate(one.path) : void this.download(items.map((i) => i.path))) },
       { label: 'Download to…', action: () => void this.download(items.map((i) => i.path), true) },
       { label: 'Copy', hint: 'Ctrl+C', disabled: items.length === 0, action: () => this.setClip(items, false) },
