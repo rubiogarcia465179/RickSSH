@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+- **Folder uploads several times faster, and they start at once.** On Linux and macOS servers the small files and
+  folders of a drop go as one tar stream on the connection that is already open (no SFTP request per file; nothing
+  installed on the server), while files over 8 MiB go by SFTP at the same time. Files are sent while the folder is
+  still being read, and small files are read 8 at a time. Measured (local server): 2 001 small files 1.14 s → 0.13 s;
+  with 4 × 16 MiB added 1.33 s → 0.26 s. Servers without tar use SFTP, now 8 files at a time. **Cancel** (× on the transfer, also in the status bar) stops at once
+  and removes the half-sent file; a server error (no permission, disk full) shows in a moment instead of hanging.
+- **Ctrl+B hides the left column** (Sessions / Files), like VS Code's side bar; the terminals take the whole width.
+  Files ⇄ Sessions moved to **Ctrl+Shift+B**.
+- **Double-click a tab to duplicate it** (another terminal on the same server, instant). Rename: F2 or right-click.
 - **Files: move and copy between folders.** Drag files or folders onto a folder in the list, or onto a folder in the
   path bar (to go up); hold Ctrl to copy instead. **Ctrl+C / Ctrl+X, then Ctrl+V** in another folder copies or moves
   (also right-click › Copy / Cut / Paste, and *Paste into this folder*). The server does it itself (`cp`, rename),

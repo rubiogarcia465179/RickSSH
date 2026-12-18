@@ -86,6 +86,31 @@ public sealed class SshConnection : IDisposable
         }
     }
 
+    private Task<bool>? _hasTar;
+
+    /// <summary>
+    /// Whether the server has a POSIX shell with <c>tar</c> (asked once per connection, on the
+    /// first upload). Folders then go up as one tar stream instead of one SFTP request per file.
+    /// </summary>
+    public Task<bool> HasTarAsync()
+    {
+        lock (_sftpGate)
+        {
+            return _hasTar ??= Task.Run(async () =>
+            {
+                try
+                {
+                    var (code, output) = await RunAsync("command -v tar >/dev/null 2>&1 && echo rickssh-tar-ok").ConfigureAwait(false);
+                    return code == 0 && output.Contains("rickssh-tar-ok", StringComparison.Ordinal);
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            });
+        }
+    }
+
     /// <summary>Runs a one-off command on its own exec channel (not in the user's shell).</summary>
     public async Task<(int ExitCode, string Output)> RunAsync(string command, CancellationToken ct = default)
     {

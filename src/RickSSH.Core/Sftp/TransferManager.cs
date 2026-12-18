@@ -77,6 +77,23 @@ public static class SftpOps
         }
     }
 
+    /// <summary>Creates one folder whose parent exists; fine if it is already there.</summary>
+    public static async Task MkdirAsync(SftpClient sftp, string path, CancellationToken ct)
+    {
+        try
+        {
+            await sftp.CreateDirectoryAsync(path, ct).ConfigureAwait(false);
+        }
+        catch (SshException)
+        {
+            var attrs = await sftp.GetAttributesAsync(path, ct).ConfigureAwait(false);
+            if (!attrs.IsDirectory)
+            {
+                throw;
+            }
+        }
+    }
+
     public static async Task DeleteRecursiveAsync(SftpClient sftp, string path, CancellationToken ct)
     {
         var attrs = await sftp.GetAttributesAsync(path, ct).ConfigureAwait(false);
@@ -124,9 +141,9 @@ public static class SftpOps
 /// SSH.NET's pipelined upload/download; several files run in parallel so folders of small
 /// files are not bound by per-file round trips.
 /// </summary>
-public sealed class TransferManager
+public sealed partial class TransferManager
 {
-    private const int Parallel = 4;
+    private const int Parallel = 8;
     private const int DiskBuffer = 1 << 20;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
 
@@ -140,59 +157,170 @@ public sealed class TransferManager
         }
     }
 
-    /// <summary>Uploads local files and folders into <paramref name="remoteDir"/>.</summary>
+    /// <summary>Files larger than this go by SFTP (pipelined, on its own connection) beside the tar stream.</summary>
+    internal const long BigFile = 8L << 20;
+
+    /// <summary>
+    /// Uploads local files and folders into <paramref name="remoteDir"/>. Starts at once: files are
+    /// sent while the folder is still being read. On servers with a POSIX shell and tar, small files
+    /// and folders go as one tar stream (no round trip per file) while big files go by SFTP at the
+    /// same time, on a second connection: each path does what it is fastest at. Other servers get
+    /// parallel SFTP for everything. Cancelling removes the files that were half written.
+    /// </summary>
     public string Upload(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, Action<string>? onDone = null)
     {
         var id = Profiles.Ids.New();
         var label = localPaths.Count == 1 ? Path.GetFileName(localPaths[0].TrimEnd('\\', '/')) : $"{localPaths.Count} items";
         Run(id, TransferDirection.Upload, label, remoteDir, async (report, ct) =>
         {
-            var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
-            var jobs = new List<(string Local, string Remote, long Size)>();
-            var dirs = new List<string>();
-            foreach (var local in localPaths)
+            report.Begin();
+            // Sizes for the progress bar, counted while the upload already runs.
+            var scan = Task.Run(() =>
             {
-                var name = Path.GetFileName(local.TrimEnd('\\', '/'));
-                if (Directory.Exists(local))
+                long bytes = 0;
+                var files = 0;
+                foreach (var item in LocalTree.Walk(localPaths))
                 {
-                    var root = RemotePath.Combine(remoteDir, name);
-                    dirs.Add(root);
-                    foreach (var d in Directory.EnumerateDirectories(local, "*", SearchOption.AllDirectories))
+                    if (!item.IsDirectory)
                     {
-                        dirs.Add(RemotePath.Combine(root, Path.GetRelativePath(local, d).Replace('\\', '/')));
-                    }
-
-                    foreach (var f in Directory.EnumerateFiles(local, "*", SearchOption.AllDirectories))
-                    {
-                        jobs.Add((f, RemotePath.Combine(root, Path.GetRelativePath(local, f).Replace('\\', '/')), new FileInfo(f).Length));
+                        bytes += item.Size;
+                        files++;
                     }
                 }
-                else if (File.Exists(local))
-                {
-                    jobs.Add((local, RemotePath.Combine(remoteDir, name), new FileInfo(local).Length));
-                }
-            }
 
-            report.Start(jobs.Sum(j => j.Size), jobs.Count);
-            foreach (var d in dirs)
+                report.Start(bytes, files);
+            }, ct);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var sftpFiles = System.Threading.Channels.Channel.CreateUnbounded<LocalTree.Item>();
+            var tar = await conn.HasTarAsync().ConfigureAwait(false);
+            var producer = tar
+                ? TarUpload.RunAsync(conn, localPaths, remoteDir, report.Add, report.FileDone, item => sftpFiles.Writer.TryWrite(item), stop.Token)
+                : WalkForSftpAsync(conn, localPaths, remoteDir, sftpFiles.Writer, stop.Token);
+            var consumer = SftpFilesAsync(conn, sftpFiles.Reader, remoteDir, tar, report, stop.Token);
+            // Whichever fails first stops the other.
+            _ = producer.ContinueWith(t =>
             {
-                await SftpOps.MkdirsAsync(sftp, d, ct).ConfigureAwait(false);
+                sftpFiles.Writer.TryComplete();
+                StopUnlessDone(t, stop);
+            }, TaskScheduler.Default);
+            _ = consumer.ContinueWith(t => StopUnlessDone(t, stop), TaskScheduler.Default);
+            try
+            {
+                await Task.WhenAll(producer, consumer).ConfigureAwait(false);
             }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                var real = new[] { producer, consumer }.Where(t => t.IsFaulted).SelectMany(t => t.Exception!.InnerExceptions)
+                    .FirstOrDefault(e => e is not OperationCanceledException);
+                if (real is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(real);
+                }
 
-            await System.Threading.Tasks.Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = Parallel, CancellationToken = ct }, async (job, ct2) =>
+                throw;
+            }
+            finally
+            {
+                await scan.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+            }
+        }, onDone);
+        return id;
+    }
+
+    private static void StopUnlessDone(Task task, CancellationTokenSource stop)
+    {
+        if (task.IsCompletedSuccessfully)
+        {
+            return;
+        }
+
+        try
+        {
+            stop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The upload has already ended.
+        }
+    }
+
+    /// <summary>Without tar: folders are created as they are reached (parents first), every file goes to SFTP.</summary>
+    private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, CancellationToken ct)
+    {
+        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
+        await SftpOps.MkdirsAsync(sftp, remoteDir, ct).ConfigureAwait(false);
+        foreach (var item in LocalTree.Walk(localPaths))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (item.IsDirectory)
+            {
+                await SftpOps.MkdirAsync(sftp, RemotePath.Combine(remoteDir, item.Relative), ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await files.WriteAsync(item, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends files by SFTP, <see cref="Parallel"/> at a time. Beside a tar stream their folders may
+    /// not exist yet (<paramref name="makeParents"/>): created first, tar does not mind.
+    /// </summary>
+    private static async Task SftpFilesAsync(SshConnection conn, System.Threading.Channels.ChannelReader<LocalTree.Item> files, string remoteDir, bool makeParents, Reporter report, CancellationToken ct)
+    {
+        // Opened only when the first file arrives: a folder of small files never needs it.
+        if (!await files.WaitToReadAsync(ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var sftp = await conn.GetSftpAsync().ConfigureAwait(false);
+        var inFlight = new ConcurrentDictionary<string, byte>();
+        var made = new ConcurrentDictionary<string, Task>();
+        try
+        {
+            await System.Threading.Tasks.Parallel.ForEachAsync(files.ReadAllAsync(ct), new ParallelOptions { MaxDegreeOfParallelism = Parallel, CancellationToken = ct }, async (job, ct2) =>
             {
                 long last = 0;
+                var remote = RemotePath.Combine(remoteDir, job.Relative);
+                if (makeParents)
+                {
+                    var parentDir = RemotePath.Parent(remote);
+                    await made.GetOrAdd(parentDir, d => SftpOps.MkdirsAsync(sftp, d, ct2)).ConfigureAwait(false);
+                }
+
+                inFlight[remote] = 0;
                 await using var fs = new FileStream(job.Local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, DiskBuffer, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                await sftp.UploadFileAsync(fs, job.Remote, true, new Inline<UploadFileProgressReport>(r =>
+                // On the thread pool: after an SFTP reply (the folder above) this code runs on SSH.NET's
+                // receive thread, and an upload started there blocks the replies it waits for.
+                await Task.Run(() => sftp.UploadFileAsync(fs, remote, true, new Inline<UploadFileProgressReport>(r =>
                 {
                     var now = (long)r.TotalBytesUploaded;
                     report.Add(now - Interlocked.Exchange(ref last, now));
-                }), ct2).ConfigureAwait(false);
+                }), ct2), ct2).ConfigureAwait(false);
+                inFlight.TryRemove(remote, out _);
                 report.Add(job.Size - Interlocked.Exchange(ref last, job.Size));
                 report.FileDone();
             }).ConfigureAwait(false);
-        }, onDone);
-        return id;
+        }
+        catch (Exception) when (!inFlight.IsEmpty)
+        {
+            // Stopped (cancelled, or the other half failed): half-written files would look complete in a listing.
+            foreach (var remote in inFlight.Keys)
+            {
+                try
+                {
+                    await sftp.DeleteFileAsync(remote, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Not created yet, or already gone.
+                }
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Downloads remote files and folders into <paramref name="localDir"/>.</summary>
@@ -266,6 +394,8 @@ public sealed class TransferManager
             try
             {
                 await body(reporter, cts.Token).ConfigureAwait(false);
+                // Off SSH.NET's receive thread before telling anyone: a listener that waits on SSH there would block it.
+                await Task.Yield();
                 reporter.Finish("done", null);
                 onDone?.Invoke(id);
             }
@@ -293,6 +423,9 @@ public sealed class TransferManager
         private int _filesDone;
         private int _filesTotal;
         private long _lastEmit;
+
+        /// <summary>Shows the transfer at once, before its size is known.</summary>
+        public void Begin() => Emit("running", null, force: true);
 
         public void Start(long totalBytes, int files)
         {

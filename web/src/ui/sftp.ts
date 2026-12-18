@@ -395,7 +395,7 @@ export class SftpPanel {
         icon(t.direction === 'Upload' ? 'upload' : 'download', 12),
         h('span', { class: 'xfer-label' }, t.label),
         h('span', { class: 'xfer-bar' }, h('span', { style: { width: pct + '%' } })),
-        h('span', { class: 'xfer-info' }, t.state === 'running' ? `${pct}% · ${formatBytes(t.bytesPerSecond)}/s` : t.state === 'failed' ? 'failed' : formatBytes(t.bytesTotal)),
+        h('span', { class: 'xfer-info' }, t.state === 'running' ? `${t.bytesTotal ? pct + '%' : formatBytes(t.bytesDone)} · ${formatBytes(t.bytesPerSecond)}/s` : t.state === 'failed' ? 'failed' : formatBytes(t.bytesTotal)),
         t.state === 'running' ? iconButton('close', 'Cancel', () => void rpc('xfer.cancel', { id: t.id }))
           : t.state === 'failed' ? iconButton('close', 'Dismiss', () => {
             this.failed.splice(this.failed.indexOf(t), 1);

@@ -128,6 +128,8 @@ From there, you decide:
 | Fill the space a corner left | The empty space offers the other open terminals (*Put a terminal here*) or *Open a saved session…*; its × gives the space back. |
 | Resize | Drag the gap between two terminals; double-click it to even them out. |
 | See one at a time | Double-click a title bar, **Ctrl+Shift+Enter**, **Ctrl+Shift+D**, or the side-by-side button at the top right (lit while side by side): the terminal is maximized, the tabs switch between terminals. Again to go back to side by side. |
+| Another terminal on the same server | **Double-click its tab** (or **Ctrl+Shift+T**): it opens at once, beside it. Rename a tab with **F2** or right-click. |
+| More room | **Ctrl+B** hides Sessions and Files; the terminals take the whole width. **Ctrl+B** again brings them back (as in VS Code). |
 | Put one away | Right-click its title bar › **Minimize**. It stays open as a tab (in italics); click the tab to bring it back to the same place. |
 | Go back to the automatic arrangement | **Arrange by server** (grid button at the top right, shown once you have moved something) or **Ctrl+Shift+L**. |
 
@@ -161,7 +163,7 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 
 **Uploads and downloads** show at the bottom of Files while they run (with cancel); a failed one stays until you dismiss it. The Files tab counts running transfers, and so does the status bar (click it to see them).
 
-**Ctrl+B** switches between Sessions and Files. Drag the column's right edge to resize it (double-click to reset).
+**Ctrl+Shift+B** switches between Sessions and Files; **Ctrl+B** hides the column (and shows it again). Drag the column's right edge to resize it (double-click to reset).
 
 ![One session: its files on the left, following the terminal](screenshots/files.png)
 
@@ -170,7 +172,7 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 | To | Do |
 |---|---|
 | Go somewhere | Double-click folders, click a folder name in the path bar, use ↑ (parent) and ⌂ (home), or click empty space in the path bar and type a path |
-| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
+| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). It starts at once, while big folders are still being read; on Linux/macOS servers a folder goes as one stream (tar), so thousands of small files take a moment, not minutes. The × next to the progress (bottom of Files, or in the status bar) cancels it: what's done stays, the half-sent file is removed. Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
 | Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
 | Download | Double-click a file (→ Downloads), or right-click › *Download to Downloads* / *Download to…* (works on several selected files) |
 | Move to another folder | **Drag** files or folders onto a folder in the list, or onto a folder name in the path bar (that's how they go up). Hold **Ctrl** while dropping to copy instead. |
@@ -284,7 +286,8 @@ Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder 
 | Duplicate terminal | Ctrl+Shift+T |
 | Close terminal | Ctrl+Shift+W |
 | Rename tab | F2 |
-| Files panel (show / hide) | Ctrl+B |
+| Hide / show the left column | Ctrl+B |
+| Files ⇄ Sessions | Ctrl+Shift+B |
 | Multi-execution | Ctrl+Shift+M |
 | Tunnels | Ctrl+Shift+U |
 | Open folder in VS Code | Ctrl+Shift+E |

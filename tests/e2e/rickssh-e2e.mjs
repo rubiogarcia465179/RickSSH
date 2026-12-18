@@ -212,8 +212,15 @@ await check('files: Ctrl+X, then Ctrl+V moves (cut rows are dimmed)', async () =
   await goDnd('/b'); await js(`document.querySelector('.file-list').focus()`); await key('v', 2, 'KeyV', 86); await until(`!!${fileRow('f2.txt')}`, 5000, 'moved');
   await goDnd(''); if (await js(`!!${fileRow('f2.txt')}`)) throw new Error('still in dnd');
   await js(`${DND}.term.input("rm -rf ~/dnd && echo dnd-gone-$((1+1))\\r", true)`); await until(has('dnd-gone-2', DND), 5000, 'cleanup'); return 'dnd/f2.txt -> b/f2.txt'; });
-await check('Ctrl+B switches Files ⇄ Sessions', async () => { await js('rickssh.active.focus()'); await key('b', 2, 'KeyB', 66); await until(`!rickssh.sftp.visible && !document.querySelector('.sidebar').hidden`, 2000);
-  await key('b', 2, 'KeyB', 66); await until(`rickssh.sftp.visible && rickssh.sftp.mode === 'files' && document.querySelector('.sidebar').hidden`, 2000); return 'Files → Sessions → Files'; });
+await check('Ctrl+Shift+B switches Files ⇄ Sessions', async () => { await js('rickssh.active.focus()'); await key('B', 10, 'KeyB', 66); await until(`!rickssh.sftp.visible && !document.querySelector('.sidebar').hidden`, 2000);
+  await key('B', 10, 'KeyB', 66); await until(`rickssh.sftp.visible && rickssh.sftp.mode === 'files' && document.querySelector('.sidebar').hidden`, 2000); return 'Files → Sessions → Files'; });
+await check('Ctrl+B hides the left column and the terminals take the room', async () => { await js('rickssh.active.focus()'); const w0 = await js(`document.querySelector('.main').clientWidth`);
+  await key('b', 2, 'KeyB', 66); await until(`document.querySelector('#app').classList.contains('left-hidden') && document.querySelector('.leftcol').clientWidth === 0`, 2000, 'hidden');
+  const w1 = await js(`document.querySelector('.main').clientWidth`); if (w1 <= w0) throw new Error(`main ${w0} -> ${w1}`);
+  await key('b', 2, 'KeyB', 66); await until(`!document.querySelector('#app').classList.contains('left-hidden') && document.querySelector('.leftcol').clientWidth > 100`, 2000, 'shown'); return `terminals ${w0}px → ${w1}px → back`; });
+await check('double-click on a tab duplicates it', async () => { const n = await js('rickssh.views.length');
+  await js(`document.querySelector('.tab.active, .tab[aria-selected="true"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await until(`rickssh.views.length === ${n + 1}`, 5000, 'duplicate');
+  await js(`rickssh.close(rickssh.views[rickssh.views.length - 1])`); await until(`rickssh.views.length === ${n}`, 3000, 'closed'); return `${n} → ${n + 1} terminals`; });
 // ---- status bar, themes, session order
 await check('status bar: KEX and Cipher kept; server software, uptime and folder gone', async () => { await js(`rickssh.renderStatus()`); const t = await js(`document.querySelector('.statusbar').textContent`);
   if (/Host key|folder tracking|Server |Up \d/.test(t) || !/KEX/.test(t) || !/Cipher/.test(t)) throw new Error(t); return t.replace(/\s+/g, ' ').slice(0, 120); });

@@ -31,6 +31,9 @@ input, select, textarea { font: inherit; user-select: text; }
 
 /* ---------- shell layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-w, 260px) 4px 1fr; height: 100%; }
+/* Ctrl+B: the left column is hidden and the terminals take the whole width (VS Code's side bar). */
+#app.left-hidden .shell { grid-template-columns: 1fr; }
+#app.left-hidden .leftcol, #app.left-hidden .resizer { display: none; }
 .resizer { position: relative; cursor: col-resize; background: var(--bg); border-right: 1px solid var(--line); }
 /* A wider invisible grab area, so the edge is easy to catch */
 .resizer::after { content: ''; position: absolute; inset: 0 -4px; z-index: 5; }
@@ -441,6 +444,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .tab.alert-done .tab-alert { color: var(--ok); }
 .tab.alert-activity .tab-title, .tab.alert-done .tab-title { color: var(--text); }
 .status-xfer { cursor: pointer; }
+.status-xfer-cancel { width: 18px; height: 18px; margin-left: -2px; }
 .editor-nav-col { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 10px; }
 .editor-nav-col .editor-nav { border-right: 0; padding-right: 0; flex: 1; }
 .settings-version { font-size: 11px; padding: 6px 10px; }

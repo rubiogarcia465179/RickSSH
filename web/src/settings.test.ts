@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseSettings } from './settings';
 
 describe('settings from older versions', () => {
-  it('moves the files panel to Ctrl+B and stops reopening sessions at startup', () => {
+  it('gives Ctrl+B to the left column and stops reopening sessions at startup', () => {
     const s = parseSettings(JSON.stringify({ restoreSessions: true, shortcuts: { toggleSftp: 'Ctrl+Shift+S' } }));
-    expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
+    expect(s.shortcuts.toggleSftp).toBe('Ctrl+Shift+B');
+    expect(s.shortcuts.toggleLeft).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
-    expect(s.version).toBe(6);
+    expect(s.version).toBe(7);
     expect(s.viewMode).toBe('split'); // side by side (Snap style) is the default now
   });
 
@@ -20,9 +21,15 @@ describe('settings from older versions', () => {
     expect(s.shortcuts.toggleSftp).toBe('Ctrl+Shift+S');
   });
 
+  it('Files ⇄ Sessions moves off Ctrl+B, which now hides the left column', () => {
+    const s = parseSettings(JSON.stringify({ version: 6, shortcuts: { toggleSftp: 'Ctrl+B' } }));
+    expect(s.shortcuts.toggleSftp).toBe('Ctrl+Shift+B');
+    expect(s.shortcuts.toggleLeft).toBe('Ctrl+B');
+  });
+
   it('new installs use Ctrl+B and connect only when asked', () => {
     const s = parseSettings(null);
-    expect(s.shortcuts.toggleSftp).toBe('Ctrl+B');
+    expect(s.shortcuts.toggleLeft).toBe('Ctrl+B');
     expect(s.restoreSessions).toBe(false);
   });
 });

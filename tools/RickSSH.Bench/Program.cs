@@ -26,6 +26,13 @@ if (args is ["--auth-check", var ah, var ap, var au, var apw, .. var rest])
     return await AuthCheck.RunAsync(ah, int.Parse(ap), au, apw, rest.FirstOrDefault());
 }
 
+// --folder: only the folder upload (many small files + a few large), the case of dropping a project folder.
+var folderMode = args.Length > 0 && args[0] == "--folder";
+if (folderMode)
+{
+    args = args[1..];
+}
+
 if (args.Length < 4)
 {
     Console.Error.WriteLine("usage: RickSSH.Bench <host> <port> <user> <private-key-file> [MiB=256]");
@@ -57,6 +64,15 @@ var t1 = await mgr.OpenTerminalAsync(profile.Id, 200, 50, false, default);
 results.Add(("Connect: TCP + key exchange + auth + shell channel", $"{sw.Elapsed.TotalMilliseconds:F0} ms"));
 sink.WaitQuiet(t1.Id, 300);
 results.Add(("Key exchange / host key / cipher", $"{t1.KeyExchange}{(t1.PostQuantum ? " (post-quantum hybrid)" : "")} / {t1.HostKeyAlgorithm} / {t1.Cipher}"));
+
+if (folderMode)
+{
+    await FolderBench.RunAsync(mgr.Get(t1.Id)!.Connection, work, results);
+    await FolderBench.CancelAsync(mgr.Get(t1.Id)!.Connection, work, results);
+    PrintResults();
+    Directory.Delete(work, true);
+    return 0;
+}
 
 // 2. Second tab on the same connection (channel multiplexing).
 sw.Restart();
@@ -116,7 +132,7 @@ await using (var fs = File.Create(local))
 }
 
 var transfers = new TransferManager();
-var done = new TaskCompletionSource<TransferProgress>();
+var done = new TaskCompletionSource<TransferProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
 transfers.Progress += p =>
 {
     if (p.State != "running")
@@ -132,7 +148,7 @@ var up = await done.Task;
 var upSecs = sw.Elapsed.TotalSeconds;
 results.Add(($"SFTP upload ({mib} MiB)", up.State == "done" ? $"{mib / upSecs:F0} MiB/s ({upSecs:F2} s)" : up.Error ?? up.State));
 
-done = new TaskCompletionSource<TransferProgress>();
+done = new TaskCompletionSource<TransferProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
 var back = Path.Combine(work, "back");
 sw.Restart();
 transfers.Download(conn, [remoteDir + "/blob.bin"], back);
@@ -142,15 +158,19 @@ var ok = down.State == "done" && new FileInfo(Path.Combine(back, "blob.bin")).Le
 results.Add(($"SFTP download ({mib} MiB)", down.State == "done" ? $"{mib / downSecs:F0} MiB/s ({downSecs:F2} s){(ok ? "" : " SIZE MISMATCH")}" : down.Error ?? down.State));
 await conn.RunAsync("rm -f /tmp/blob.bin");
 
-Console.WriteLine($"| Measurement ({host}:{port}) | Result |");
-Console.WriteLine("|---|---|");
-foreach (var (k, v) in results)
-{
-    Console.WriteLine($"| {k} | {v} |");
-}
-
+PrintResults();
 Directory.Delete(work, true);
 return 0;
+
+void PrintResults()
+{
+    Console.WriteLine($"| Measurement ({host}:{port}) | Result |");
+    Console.WriteLine("|---|---|");
+    foreach (var (k, v) in results)
+    {
+        Console.WriteLine($"| {k} | {v} |");
+    }
+}
 
 static double P(List<double> sorted, int pct) => sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(pct / 100.0 * sorted.Count) - 1)];
 

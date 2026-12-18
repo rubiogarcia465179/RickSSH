@@ -210,6 +210,11 @@ export class App {
         }, 8000);
         if (p.direction === 'Upload') this.sftp.refreshIfShowing(p.destination);
       }
+      if (p.state === 'cancelled') {
+        toast(`Cancelled ${p.direction === 'Upload' ? 'upload' : 'download'} of ${p.label}${p.filesTotal ? ` (${p.filesDone} of ${p.filesTotal} files done)` : ''}`, 'info');
+        this.transfers.delete(p.id);
+        if (p.direction === 'Upload') this.sftp.refreshIfShowing(p.destination);
+      }
       this.sftp.renderTransfers();
       this.renderStatus();
     });
@@ -947,6 +952,7 @@ export class App {
       case 'paste': return this.paste();
       case 'find': return v?.openSearch();
       case 'toggleSplit': return this.setViewMode(this.viewMode === 'split' ? 'tabs' : 'split');
+      case 'toggleLeft': return this.toggleLeft();
       case 'toggleSftp': return this.toggleFiles();
       case 'toggleMultiExec': return this.toggleMultiExec();
       case 'closeTab': return v ? this.close(v) : undefined;
@@ -962,7 +968,9 @@ export class App {
       case 'zoomReset': return this.zoom(0);
       case 'tunnels': return v ? openTunnelsDialog(this, v) : undefined;
       case 'settings': return openSettingsDialog(this);
-      case 'focusSessions': return this.sidebar.focusSearch();
+      case 'focusSessions':
+        if (this.settings.leftHidden) this.toggleLeft();
+        return this.sidebar.focusSearch();
       case 'quickOpen': return this.quickOpen();
       case 'openVsCode': return this.openVsCode();
       case 'toggleFreeLayout': return this.arrangeByServer();
@@ -971,9 +979,24 @@ export class App {
     }
   }
 
-  /** Files ⇄ Sessions in the left column (Ctrl+B). */
+  /** Files ⇄ Sessions in the left column (Ctrl+Shift+B); shows the column if it was hidden. */
   toggleFiles(): void {
+    if (this.settings.leftHidden) this.toggleLeft();
     this.sftp.show(!this.sftp.visible);
+  }
+
+  /** Hides or shows the whole left column, like VS Code's side bar (Ctrl+B). The terminals take the room. */
+  toggleLeft(): void {
+    this.settings.leftHidden = !this.settings.leftHidden;
+    this.saveSettingsSoon();
+    this.applyLeftHidden();
+    if (this.settings.leftHidden) toast(`${this.settings.shortcuts.toggleLeft} shows Sessions and Files again`, 'info', 2500);
+    this.active?.focus();
+  }
+
+  /** Without terminals the left column is all there is, so it is always shown then. */
+  private applyLeftHidden(): void {
+    document.querySelector('#app')?.classList.toggle('left-hidden', this.settings.leftHidden && this.views.length > 0);
   }
 
   private cycleSpace(dir: number): void {
@@ -1158,6 +1181,7 @@ export class App {
   }
 
   renderTabs(): void {
+    this.applyLeftHidden();
     clear(this.tabsEl);
     for (const v of this.spaceViews()) {
       const check = this.multiExecOpen
@@ -1198,7 +1222,8 @@ export class App {
         'aria-selected': String(v === this.active),
         title: `${v.profile.username}@${v.profile.host} (${v.group})`,
         onClick: () => this.setActive(v, true),
-        onDblclick: () => void this.renameTab(v),
+        // Double-click: another terminal on the same server, at once (rename: F2 or right-click).
+        onDblclick: (e: MouseEvent) => !(e.target as HTMLElement).closest('button, input') && this.hooks.duplicate(v),
         onAuxclick: (e: MouseEvent) => e.button === 1 && this.close(v),
         onContextmenu: (e: MouseEvent) => {
           e.preventDefault();
@@ -1348,7 +1373,13 @@ export class App {
     const running = [...this.transfers.values()].filter((t) => t.state === 'running');
     if (running.length) {
       const speed = running.reduce((s, t) => s + t.bytesPerSecond, 0);
-      this.status.append(h('span', { class: 'status-xfer', title: 'Show them (bottom of Files)', onClick: () => this.sftp.show(true, 'files') }, icon('upload', 12), `${running.length} transfer(s) · ${formatBytes(speed)}/s`));
+      const done = running.reduce((s, t) => s + t.bytesDone, 0);
+      const total = running.reduce((s, t) => s + t.bytesTotal, 0);
+      this.status.append(h('span', { class: 'status-xfer', title: 'Show them (bottom of Files)', onClick: () => {
+        if (this.settings.leftHidden) this.toggleLeft();
+        this.sftp.show(true, 'files');
+      } }, icon('upload', 12), `${running.length} transfer(s)${total ? ` · ${Math.round((done / total) * 100)}%` : ''} · ${formatBytes(speed)}/s`),
+      iconButton('close', running.length === 1 ? `Cancel ${running[0].label}` : `Cancel all ${running.length} transfers`, () => running.forEach((t) => void rpc('xfer.cancel', { id: t.id })), 'status-xfer-cancel'));
     }
   }
 

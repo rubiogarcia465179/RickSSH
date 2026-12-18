@@ -49,7 +49,7 @@ flowchart TB
             SM["SessionManager<br/>connections + terminals"]
             TS["TerminalSession<br/>reader thread · writer · flow control"]
             CN["SshConnector<br/>auth · host keys · algorithms · jump hosts"]
-            TM["TransferManager<br/>SFTP up/down"]
+            TM["TransferManager<br/>tar stream + SFTP up, SFTP down"]
             TU["TunnelManager<br/>-L -R -D, X11"]
             ST["ProfileStore · CredentialVault · KnownHostsStore"]
         end
@@ -281,7 +281,7 @@ flowchart TB
     T -->|"1. shell's current folder (OSC 7)"| UP
     T -->|"2. folder shown in the file browser"| UP
     T -->|"3. home folder"| UP
-    D2 & D4 --> UP["TransferManager.Upload<br/>4 files in parallel, pipelined SFTP writes,<br/>folders recreated recursively"]
+    D2 & D4 --> UP["TransferManager.Upload<br/>small files + folders: one tar stream (exec channel)<br/>files over 8 MiB: SFTP, 8 in parallel<br/>no tar on the server: SFTP for all"]
     UP --> SFTP(("pre-warmed SFTP connection"))
     SFTP --> DONE["toast + file browser refresh"]
 ```

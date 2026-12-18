@@ -49,6 +49,8 @@ export interface Settings {
   version: number;
   openProfiles: string[];
   sidebarWidth: number;
+  /** The left column (Sessions / Files) is hidden: Ctrl+B, like VS Code's side bar. */
+  leftHidden: boolean;
   shortcuts: Record<ActionId, string>;
 }
 
@@ -79,9 +81,10 @@ export const DEFAULT_SETTINGS: Settings = {
   highlightKeywords: true,
   serverStats: true,
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
-  version: 6,
+  version: 7,
   openProfiles: [],
   sidebarWidth: 260,
+  leftHidden: false,
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };
 
@@ -126,6 +129,11 @@ export function parseSettings(json: string | null): Settings {
       // the user chose is kept.
       if (raw.scrollback === 20000) settings.scrollback = 10000;
       settings.version = 6;
+    }
+    if ((raw.version ?? 1) < 7) {
+      // Ctrl+B now hides the whole left column (VS Code); Files ⇄ Sessions moved to Ctrl+Shift+B.
+      if (settings.shortcuts.toggleSftp === 'Ctrl+B') settings.shortcuts.toggleSftp = 'Ctrl+Shift+B';
+      settings.version = 7;
     }
     return settings;
   } catch {
