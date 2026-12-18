@@ -28,6 +28,13 @@ if (args is ["--auth-check", var ah, var ap, var au, var apw, .. var rest])
 
 // --folder: only the folder upload (many small files + a few large), the case of dropping a project folder.
 var folderMode = args.Length > 0 && args[0] == "--folder";
+// --compare: SFTP vs tar for uploads and downloads of the same data.
+var compareMode = args.Length > 0 && args[0] == "--compare";
+if (compareMode)
+{
+    args = args[1..];
+}
+
 if (folderMode)
 {
     args = args[1..];
@@ -87,9 +94,46 @@ if (uploadPath is not null)
     var upConn = mgr.Get(t1.Id)!.Connection;
     await upConn.RunAsync("rm -rf /tmp/rickssh-upload-test");
     sw.Restart();
-    tm.Upload(upConn, [uploadPath], "/tmp/rickssh-upload-test");
+    // RICKSSH_NO_WSL_TAR=1: the Windows way even for WSL folders; RICKSSH_SKIP_HEAVY=1: leave out node_modules & co.
+    TransferManager.UseWslTar = Environment.GetEnvironmentVariable("RICKSSH_NO_WSL_TAR") != "1";
+    List<string>? leaveOut = null;
+    if (Environment.GetEnvironmentVariable("RICKSSH_SKIP_HEAVY") == "1")
+    {
+        var heavy = await HeavyFolders.FindAsync([uploadPath]);
+        Console.WriteLine("heavy: " + string.Join(", ", heavy.Select(h => $"{h.Name} {h.Files} files {h.Bytes} B")) + $" (found in {sw.Elapsed.TotalSeconds:F2} s)");
+        leaveOut = heavy.Select(h => h.Path).ToList();
+    }
+
+    sw.Restart();
+    tm.Upload(upConn, [uploadPath], "/tmp/rickssh-upload-test", null, leaveOut);
     var r = await fin.Task;
     Console.WriteLine($"state={r.State} files={r.FilesDone}/{r.FilesTotal} bytes={r.BytesDone}/{r.BytesTotal} secs={sw.Elapsed.TotalSeconds:F1} error={r.Error}");
+    if (Environment.GetEnvironmentVariable("RICKSSH_DOWNLOAD") == "1")
+    {
+        // Fetch the folder back the normal way (the app picks SFTP or tar) and count what arrived.
+        var backDir = Path.Combine(work, "back");
+        var fin2 = new TaskCompletionSource<TransferProgress>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tm2 = new TransferManager();
+        tm2.Progress += p =>
+        {
+            if (p.State != "running")
+            {
+                fin2.TrySetResult(p);
+            }
+        };
+        sw.Restart();
+        tm2.Download(upConn, ["/tmp/rickssh-upload-test/" + Path.GetFileName(uploadPath.TrimEnd('\\', '/'))], backDir);
+        var d = await fin2.Task;
+        var count = Directory.Exists(backDir) ? Directory.EnumerateFiles(backDir, "*", SearchOption.AllDirectories).Count() : 0;
+        Console.WriteLine($"download state={d.State} files={d.FilesDone} on disk={count} secs={sw.Elapsed.TotalSeconds:F1} error={d.Error}");
+    }
+
+    if (Environment.GetEnvironmentVariable("RICKSSH_KEEP") == "1")
+    {
+        Directory.Delete(work, true);
+        return r.State == "done" ? 0 : 1; // leave the upload there to compare
+    }
+
     // New file: made once, refused the second time.
     await RemoteFs.CreateFileAsync(upConn, "/tmp/rickssh-upload-test/new.txt");
     string again;
@@ -115,6 +159,14 @@ if (uploadPath is not null)
     Console.WriteLine($"delete secs={sw.Elapsed.TotalSeconds:F2} {left.Output.Trim()}");
     Directory.Delete(work, true);
     return r.State == "done" ? 0 : 1;
+}
+
+if (compareMode)
+{
+    await CompareBench.RunAsync(mgr.Get(t1.Id)!.Connection, work, results);
+    PrintResults();
+    Directory.Delete(work, true);
+    return 0;
 }
 
 if (folderMode)

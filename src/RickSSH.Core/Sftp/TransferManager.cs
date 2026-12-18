@@ -160,6 +160,11 @@ public sealed partial class TransferManager
     /// <summary>Files larger than this go by SFTP (pipelined, on its own connection) beside the tar stream.</summary>
     internal const long BigFile = 8L << 20;
 
+    /// <summary>Benchmarks only: force "sftp" or "tar" for downloads, and the size limit for the upload tar stream.</summary>
+    internal static string? DownloadVia;
+    internal static long UploadTarLimit = BigFile;
+    internal static bool UseWslTar = true;
+
     /// <summary>
     /// Uploads local files and folders into <paramref name="remoteDir"/>. Starts at once: files are
     /// sent while the folder is still being read. On servers with a POSIX shell and tar, small files
@@ -167,19 +172,29 @@ public sealed partial class TransferManager
     /// same time, on a second connection: each path does what it is fastest at. Other servers get
     /// parallel SFTP for everything. Cancelling removes the files that were half written.
     /// </summary>
-    public string Upload(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, Action<string>? onDone = null)
+    /// <param name="exclude">Folders to leave out (full local paths), e.g. node_modules (<see cref="HeavyFolders"/>).</param>
+    public string Upload(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, Action<string>? onDone = null, IReadOnlyCollection<string>? exclude = null)
     {
         var id = Profiles.Ids.New();
         var label = localPaths.Count == 1 ? Path.GetFileName(localPaths[0].TrimEnd('\\', '/')) : $"{localPaths.Count} items";
+        var skipDirs = exclude is { Count: > 0 } ? new HashSet<string>(exclude.Select(p => p.TrimEnd('\\', '/')), StringComparer.OrdinalIgnoreCase) : null;
         Run(id, TransferDirection.Upload, label, remoteDir, async (report, ct) =>
         {
             report.Begin();
+            // From a WSL folder: WSL's tar packs it (Windows reading WSL files one by one is slow).
+            if (UseWslTar && WslTarUpload.Plan(localPaths) is { } plan && await conn.HasTarAsync().ConfigureAwait(false))
+            {
+                var rel = skipDirs?.Select(p => WslTarUpload.Relative(plan, p)).OfType<string>().ToList() ?? [];
+                await WslTarUpload.RunAsync(conn, plan, rel, remoteDir, report.Start, report.Add, report.FileDone, report.Skip, ct).ConfigureAwait(false);
+                return;
+            }
+
             // Sizes for the progress bar, counted while the upload already runs.
             var scan = Task.Run(() =>
             {
                 long bytes = 0;
                 var files = 0;
-                foreach (var item in LocalTree.Walk(localPaths))
+                foreach (var item in LocalTree.Walk(localPaths, exclude: skipDirs))
                 {
                     if (!item.IsDirectory)
                     {
@@ -194,8 +209,8 @@ public sealed partial class TransferManager
             var sftpFiles = System.Threading.Channels.Channel.CreateUnbounded<LocalTree.Item>();
             var tar = await conn.HasTarAsync().ConfigureAwait(false);
             var producer = tar
-                ? TarUpload.RunAsync(conn, localPaths, remoteDir, report.Add, report.FileDone, item => sftpFiles.Writer.TryWrite(item), report.Skip, stop.Token)
-                : WalkForSftpAsync(conn, localPaths, remoteDir, sftpFiles.Writer, report.Skip, stop.Token);
+                ? TarUpload.RunAsync(conn, localPaths, remoteDir, report.Add, report.FileDone, item => sftpFiles.Writer.TryWrite(item), report.Skip, stop.Token, UploadTarLimit, skipDirs)
+                : WalkForSftpAsync(conn, localPaths, remoteDir, sftpFiles.Writer, report.Skip, skipDirs, stop.Token);
             var consumer = SftpFilesAsync(conn, sftpFiles.Reader, remoteDir, tar, report, stop.Token);
             // Whichever fails first stops the other.
             _ = producer.ContinueWith(t =>
@@ -245,12 +260,12 @@ public sealed partial class TransferManager
     }
 
     /// <summary>Without tar: folders are created as they are reached (parents first), every file goes to SFTP.</summary>
-    private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, Action<string, string> skip, CancellationToken ct)
+    private static async Task WalkForSftpAsync(SshConnection conn, IReadOnlyList<string> localPaths, string remoteDir, System.Threading.Channels.ChannelWriter<LocalTree.Item> files, Action<string, string> skip, IReadOnlySet<string>? exclude, CancellationToken ct)
     {
         var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false)
             ?? throw new IOException("This server offers neither SFTP nor tar, so files can't be sent to it.");
         await SftpOps.MkdirsAsync(sftp, remoteDir, ct).ConfigureAwait(false);
-        foreach (var item in LocalTree.Walk(localPaths, skip))
+        foreach (var item in LocalTree.Walk(localPaths, skip, exclude))
         {
             ct.ThrowIfCancellationRequested();
             if (item.Link is not null)
@@ -363,7 +378,16 @@ public sealed partial class TransferManager
         var label = remotePaths.Count == 1 ? RemotePath.Name(remotePaths[0]) : $"{remotePaths.Count} items";
         Run(id, TransferDirection.Download, label, localDir, async (report, ct) =>
         {
-            var sftp = await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false);
+            var sftp = DownloadVia == "tar" ? null : await RemoteFs.TrySftpAsync(conn).ConfigureAwait(false);
+            // Folders and several items come as one tar stream: by SFTP every file costs round trips
+            // (measured: 2 000 small files over Wi-Fi 37 s by SFTP, 1 s by tar). One file stays on
+            // SFTP: as fast or faster (pipelined), and it needs no shell.
+            if (sftp is not null && DownloadVia != "sftp" && await conn.HasTarAsync().ConfigureAwait(false)
+                && (remotePaths.Count > 1 || (await sftp.GetAttributesAsync(remotePaths[0], ct).ConfigureAwait(false)).IsDirectory))
+            {
+                sftp = null;
+            }
+
             if (sftp is null)
             {
                 await TarDownloadAsync(conn, remotePaths, localDir, report, ct).ConfigureAwait(false);

@@ -6,7 +6,7 @@ import { comboFromEvent, findAction, type ActionId } from './shortcuts';
 import { PANE_MIME, TermView, type TermHooks } from './terminals';
 import { routeOf, type LocalAddress, type Profile, type ProfileDoc, type ServerStats, type TerminalInfo, type TransferProgress } from './types';
 import { applyAppTheme, findAppTheme, isDark } from './appThemes';
-import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast } from './ui/dialogs';
+import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast, heavyUploadDialog } from './ui/dialogs';
 import { MultiExecBar } from './ui/multiexec';
 import { openSessionEditor } from './ui/sessionEditor';
 import { openSettingsDialog } from './ui/settingsDialog';
@@ -249,6 +249,7 @@ export class App {
     onAsk(async (kind, data) => {
       if (kind === 'hostkey') return hostKeyDialog(data);
       if (kind === 'secret') return secretDialog(data);
+      if (kind === 'heavyUpload') return heavyUploadDialog(data);
       return null;
     });
   }

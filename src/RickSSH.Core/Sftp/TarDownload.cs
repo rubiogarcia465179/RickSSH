@@ -49,7 +49,7 @@ public sealed partial class TransferManager
                             continue;
                         }
 
-                        if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile) || entry.DataStream is null)
+                        if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile))
                         {
                             continue; // links and devices: not files you can open on this PC
                         }
@@ -58,12 +58,16 @@ public sealed partial class TransferManager
                         current = local;
                         await using (var fs = new FileStream(local, FileMode.Create, FileAccess.Write, FileShare.None, DiskBuffer, FileOptions.Asynchronous))
                         {
-                            var buffer = new byte[1 << 16];
-                            int n;
-                            while ((n = await entry.DataStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                            // An empty file has no data stream at all: it is created empty.
+                            if (entry.DataStream is not null)
                             {
-                                await fs.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                                report.Add(n);
+                                var buffer = new byte[1 << 16];
+                                int n;
+                                while ((n = await entry.DataStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                                {
+                                    await fs.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                                    report.Add(n);
+                                }
                             }
                         }
 

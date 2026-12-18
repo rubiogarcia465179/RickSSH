@@ -17,7 +17,8 @@ internal static class LocalTree
     /// are not followed: they can loop. Other links to files are uploaded as files.
     /// A folder that can't be listed is reported to <paramref name="skip"/> and left out.
     /// </summary>
-    public static IEnumerable<Item> Walk(IReadOnlyList<string> roots, Action<string, string>? skip = null)
+    /// <param name="exclude">Folders left out (full local paths), e.g. node_modules the user chose to skip.</param>
+    public static IEnumerable<Item> Walk(IReadOnlyList<string> roots, Action<string, string>? skip = null, IReadOnlySet<string>? exclude = null)
     {
         foreach (var root in roots)
         {
@@ -79,7 +80,7 @@ internal static class LocalTree
                     }
                     else if (e is DirectoryInfo d)
                     {
-                        if (!isLink)
+                        if (!isLink && exclude?.Contains(d.FullName) != true)
                         {
                             subdirs.Add((d, childRel));
                         }
@@ -260,15 +261,15 @@ internal static class WslLinks
 internal static class TarUpload
 {
     /// <summary>On cancel, files that started this close to the end may be half written on the server.</summary>
-    private const long CancelWindow = 32L << 20;
+    internal const long CancelWindow = 32L << 20;
 
     /// <param name="bigFile">Gets the files over <see cref="TransferManager.BigFile"/>: they go by SFTP meanwhile.</param>
     /// <param name="bigFileLimit">Files over this size go to <paramref name="bigFile"/>; long.MaxValue sends everything here.</param>
     /// <param name="skip">Gets each file that can't be read (name, why): it is left out, the rest goes on.</param>
-    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, Action<string, string> skip, CancellationToken ct, long bigFileLimit = TransferManager.BigFile)
+    public static async Task RunAsync(SshConnection conn, IReadOnlyList<string> roots, string remoteDir, Action<long> addBytes, Action fileDone, Action<LocalTree.Item> bigFile, Action<string, string> skip, CancellationToken ct, long bigFileLimit = TransferManager.BigFile, IReadOnlySet<string>? exclude = null)
     {
         using var readers = new SemaphoreSlim(ReadAheadParallel);
-        await using var items = ReadAhead(roots, readers, skip, ct).GetAsyncEnumerator(ct);
+        await using var items = ReadAhead(roots, readers, skip, exclude, ct).GetAsyncEnumerator(ct);
         // The tar stream starts with the first thing it carries: big files alone (one dropped video)
         // need no tar at all, and the server's tar would wait forever on an empty stream.
         while (await items.MoveNextAsync().ConfigureAwait(false))
@@ -432,14 +433,14 @@ internal static class TarUpload
     /// slow part on Windows (the antivirus scans it, about 2 ms a file), so reading one at a time
     /// would make a folder of small files slower than the network.
     /// </summary>
-    private static async IAsyncEnumerable<(LocalTree.Item Item, Task<byte[]>? Data)> ReadAhead(IReadOnlyList<string> roots, SemaphoreSlim readers, Action<string, string> skip, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    private static async IAsyncEnumerable<(LocalTree.Item Item, Task<byte[]>? Data)> ReadAhead(IReadOnlyList<string> roots, SemaphoreSlim readers, Action<string, string> skip, IReadOnlySet<string>? exclude, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var queue = System.Threading.Channels.Channel.CreateBounded<(LocalTree.Item, Task<byte[]>?)>(ReadAheadDepth);
         var producer = Task.Run(async () =>
         {
             try
             {
-                foreach (var item in LocalTree.Walk(roots, skip))
+                foreach (var item in LocalTree.Walk(roots, skip, exclude))
                 {
                     ct.ThrowIfCancellationRequested();
                     Task<byte[]>? data = null;
@@ -478,7 +479,7 @@ internal static class TarUpload
         await producer.ConfigureAwait(false);
     }
 
-    private static string ServerError(string? stderr, int code)
+    internal static string ServerError(string? stderr, int code)
     {
         var line = (stderr ?? "").Trim().Split('\n')[0].Trim();
         return line.Length > 0 ? "Server: " + line : $"Server: tar exited with code {code}";
@@ -505,7 +506,7 @@ internal static class TarUpload
     }
 
     /// <summary>A read-only view of a file that reports the bytes read (the progress bar).</summary>
-    private sealed class CountingStream(Stream inner, Action<long> onRead) : Stream
+    internal sealed class CountingStream(Stream inner, Action<long> onRead) : Stream
     {
         public override bool CanRead => true;
 

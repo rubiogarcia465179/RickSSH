@@ -166,3 +166,14 @@ export function contextMenu(x: number, y: number, items: MenuItem[]): void {
 }
 
 export { icon };
+
+/** Before uploading node_modules, .git and the like: leave them out (the usual choice), send all, or stop. */
+export async function heavyUploadDialog(d: { folders: { name: string; files: number; bytes: number; partial: boolean }[] }): Promise<'skip' | 'all' | null> {
+  const size = (b: number) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + ' GB' : b >= 1 << 20 ? Math.round(b / (1 << 20)) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const body = h('div', {},
+    h('p', {}, 'This upload contains folders that are usually rebuilt on the server, not copied:'),
+    h('ul', { class: 'heavy-list' }, ...d.folders.map((f) => h('li', {}, h('b', {}, f.name), ` — ${f.partial ? 'at least ' : ''}${f.files.toLocaleString()} files, ${size(f.bytes)}`))),
+    h('p', { class: 'muted' }, 'Leaving them out makes the upload much faster.'));
+  const r = await modal('Leave out big folders?', body, [{ label: 'Cancel' }, { label: 'Upload everything' }, { label: 'Leave them out', kind: 'primary' }]);
+  return r === 2 ? 'skip' : r === 1 ? 'all' : null;
+}

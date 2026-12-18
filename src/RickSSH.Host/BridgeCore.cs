@@ -610,21 +610,46 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     }
 
     /// <summary>Uploads to: an explicit folder, else the shell's current folder, else the SFTP panel's, else home.</summary>
-    private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir)
+    /// <summary>Asked about when an upload holds more than this in node_modules, .git and the like.</summary>
+    private const int HeavyFiles = 300;
+    private const long HeavyBytes = 20L << 20;
+
+    /// <returns>The transfer id; empty when the user cancelled at the node_modules question.</returns>
+    private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true)
     {
         var term = Term(termId);
         dir ??= term.Cwd ?? fallbackDir ?? await RemoteFs.HomeAsync(term.Connection);
+        List<string>? exclude = null;
+        if (askHeavy)
+        {
+            // node_modules & co. are usually rebuilt on the server: offer to leave them out.
+            var heavy = await HeavyFolders.FindAsync(paths);
+            if (heavy.Sum(h => h.Files) >= HeavyFiles || heavy.Sum(h => h.Bytes) >= HeavyBytes)
+            {
+                var answer = await AskAsync("heavyUpload", new { folders = heavy.Select(h => new { name = h.Name, files = h.Files, bytes = h.Bytes, partial = h.Partial }) });
+                var choice = answer.ValueKind == JsonValueKind.String ? answer.GetString() : null;
+                if (choice == "skip")
+                {
+                    exclude = heavy.Select(h => h.Path).ToList();
+                }
+                else if (choice != "all")
+                {
+                    return "";
+                }
+            }
+        }
+
         // Progress shows in the status bar and the file panel; a toast comes when it is done.
-        return _transfers.Upload(term.Connection, paths, dir);
+        return _transfers.Upload(term.Connection, paths, dir, null, exclude);
     }
 
-    private async Task SafeUploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir)
+    private async Task SafeUploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true)
     {
         try
         {
             if (paths.Count > 0)
             {
-                await UploadAsync(termId, paths, dir, fallbackDir);
+                await UploadAsync(termId, paths, dir, fallbackDir, askHeavy);
             }
         }
         catch (Exception ex)
@@ -778,7 +803,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
         var temp = Path.Combine(_paths.TempDir, "copy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
         var top = paths.Select(r => Path.Combine(temp, RemotePath.Name(r))).ToList();
-        var id = _transfers.Download(from, paths, temp, doneId => _ = Task.Run(() => SafeUploadAsync(toId, top, dir, null)));
+        var id = _transfers.Download(from, paths, temp, doneId => _ = Task.Run(() => SafeUploadAsync(toId, top, dir, null, askHeavy: false)));
         return new { done = 0, errors = Array.Empty<string>(), transfer = id };
     }
 

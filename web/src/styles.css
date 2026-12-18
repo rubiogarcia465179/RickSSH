@@ -464,3 +464,4 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .settings-version { font-size: 11px; padding: 6px 10px; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
 .empty-actions:empty { display: none; }
+.heavy-list { margin: 8px 0 8px 18px; line-height: 1.6; }
