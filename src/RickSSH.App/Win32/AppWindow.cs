@@ -121,6 +121,11 @@ internal sealed class AppWindow
                 _bridge?.OpenExternal(e.Uri);
             };
 
+            // Notifications ("this terminal needs you") are the only permission the page ever gets.
+            core.PermissionRequested += (_, e) => e.State = e.PermissionKind == CoreWebView2PermissionKind.Notifications && e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)
+                ? CoreWebView2PermissionState.Allow
+                : CoreWebView2PermissionState.Deny;
+
             var services = await _services;
             _bridge = new BridgeCore(new Win32Platform(_ui, core, DarkTitleBar), _paths, services);
             core.WebMessageReceived += (_, e) =>
@@ -164,6 +169,23 @@ internal sealed class AppWindow
         {
             _controller.DefaultBackgroundColor = dark ? Dark : Light;
         }
+    }
+
+    /// <summary>Flashes the taskbar button until the window is used.</summary>
+    public static void Flash()
+    {
+        var info = new Native.FLASHWINFO { cbSize = (uint)Marshal.SizeOf<Native.FLASHWINFO>(), hwnd = Handle, dwFlags = Native.FLASHW_TRAY | Native.FLASHW_TIMERNOFG };
+        Native.FlashWindowEx(in info);
+    }
+
+    public static void BringToFront()
+    {
+        if (Native.IsIconic(Handle))
+        {
+            Native.ShowWindow(Handle, Native.SW_RESTORE);
+        }
+
+        Native.SetForegroundWindow(Handle);
     }
 
     private void Resize()

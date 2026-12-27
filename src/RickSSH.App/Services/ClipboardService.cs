@@ -13,7 +13,8 @@ namespace RickSSH.App.Services;
 /// </summary>
 internal static class ClipboardService
 {
-    public static ClipboardContent Read(string tempDir)
+    /// <summary>What is on the clipboard. A screenshot comes as its raw bitmap, for <see cref="SaveScreenshot"/>.</summary>
+    public static (ClipboardContent Content, byte[]? Screenshot) Read()
     {
         using var _ = Open();
         if (Native.IsClipboardFormatAvailable(Native.CF_HDROP))
@@ -28,24 +29,34 @@ internal static class ClipboardService
                 files.Add(new string(buf, 0, (int)n));
             }
 
-            return new ClipboardContent("files", null, files);
+            return (new ClipboardContent("files", null, files), null);
         }
 
         if (Native.IsClipboardFormatAvailable(Native.CF_UNICODETEXT) && Locked(Native.GetClipboardData(Native.CF_UNICODETEXT), (p, size) => Marshal.PtrToStringUni(p, (int)(size / 2)).Split('\0')[0]) is { } text)
         {
-            return new ClipboardContent("text", text, []);
+            return (new ClipboardContent("text", text, []), null);
         }
 
-        if (Native.IsClipboardFormatAvailable(Native.CF_DIB) && Locked(Native.GetClipboardData(Native.CF_DIB), DibToPng) is { } png)
+        if (Native.IsClipboardFormatAvailable(Native.CF_DIB) && Locked(Native.GetClipboardData(Native.CF_DIB), CopyBytes) is { } dib)
         {
-            // A screenshot on the clipboard becomes a PNG file on the server.
-            Directory.CreateDirectory(tempDir);
-            var path = Path.Combine(tempDir, $"clipboard-{DateTime.Now:yyyyMMdd-HHmmss}.png");
-            File.WriteAllBytes(path, png);
-            return new ClipboardContent("files", null, [path]);
+            return (new ClipboardContent("empty", null, []), dib);
         }
 
-        return new ClipboardContent("empty", null, []);
+        return (new ClipboardContent("empty", null, []), null);
+    }
+
+    /// <summary>A screenshot on the clipboard becomes a PNG file on the server. Runs on any thread.</summary>
+    public static ClipboardContent SaveScreenshot(byte[] dib, string tempDir)
+    {
+        if (DibToPng(dib) is not { } png)
+        {
+            return new ClipboardContent("empty", null, []);
+        }
+
+        Directory.CreateDirectory(tempDir);
+        var path = Path.Combine(tempDir, $"clipboard-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        File.WriteAllBytes(path, png);
+        return new ClipboardContent("files", null, [path]);
     }
 
     public static void WriteText(string text)
@@ -121,14 +132,14 @@ internal static class ClipboardService
         public void Dispose() => Native.CloseClipboard();
     }
 
-    /// <summary>A 24- or 32-bit clipboard bitmap (what screenshots are) as a PNG file.</summary>
-    internal static byte[]? DibToPng(IntPtr p, nuint size)
+    private static byte[] CopyBytes(IntPtr p, nuint size)
     {
-        var dib = new byte[(int)size];
-        Marshal.Copy(p, dib, 0, dib.Length);
-        return DibToPng(dib);
+        var bytes = new byte[(int)size];
+        Marshal.Copy(p, bytes, 0, bytes.Length);
+        return bytes;
     }
 
+    /// <summary>A 24- or 32-bit clipboard bitmap (what screenshots are) as a PNG file.</summary>
     internal static byte[]? DibToPng(byte[] dib)
     {
         if (dib.Length < 40)

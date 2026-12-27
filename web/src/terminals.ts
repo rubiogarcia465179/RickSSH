@@ -1,5 +1,6 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { ImageAddon } from '@xterm/addon-image';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -7,6 +8,8 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { sendAck, sendResize } from './bridge';
 import { h, icon, iconButton } from './dom';
 import { droppedImage } from './drop';
+import { KeyboardProtocol } from './keyboard';
+import { LocalEcho } from './localEcho';
 import { KeywordHighlighter } from './highlight';
 import { groupColor } from './layout';
 import { themeFor, type Settings } from './settings';
@@ -30,11 +33,15 @@ export interface TermHooks {
   input(view: TermView, data: string): void;
   /** Return false when the app handled the key (xterm then ignores it). */
   key(view: TermView, e: KeyboardEvent): boolean;
+  /** Keys go to several terminals: only the encoding every program understands. */
+  plainKeys(view: TermView): boolean;
   focus(view: TermView): void;
   contextMenu(view: TermView, e: MouseEvent): void;
   drop(view: TermView, data: DataTransfer): void;
   /** The shell printed its prompt (OSC 7, from shell integration): the last command finished. */
   prompt?(view: TermView): void;
+  /** The bell rang, or a program sent a notification (OSC 9, OSC 777). */
+  attention(view: TermView, text: string): void;
   /** An image dragged out of a web page: a data: URL or an http(s) address. */
   dropImage(view: TermView, src: string): void;
   selectionChanged(view: TermView): void;
@@ -71,7 +78,10 @@ export class TermView {
   cwd: string | null = null;
   selected = false;
   /** Something happened while it was off screen: new output, or a long command finished. */
-  alert: '' | 'activity' | 'done' = '';
+  alert: '' | 'activity' | 'done' | 'attention' = '';
+  lastAttention = 0;
+  /** Which terminal of its session it is (1, 2...): a persistent one finds its shell again by it. */
+  slot = 1;
   /** When Enter was last pressed (0: no command running). */
   commandStart = 0;
   /** Output until then is not news: the echo of what you typed, the prompt redrawn after a resize. */
@@ -81,6 +91,8 @@ export class TermView {
   lost = false;
   reconnectAttempts = 0;
   private reconnectTimer = 0;
+  /** Asks a persistent terminal's folder a moment after Enter. */
+  folderTimer = 0;
   /** Position chosen by the user (drag and drop); new panes go last. */
   order = 0;
 
@@ -98,6 +110,9 @@ export class TermView {
   /** CPU, memory and disk of the server (status bar); null when the server has no /proc. */
   stats: ServerStats | null | undefined = undefined;
   private highlighter!: KeywordHighlighter;
+  /** Letters shown before the server echoes them (slow connections). */
+  readonly echo: LocalEcho;
+  private readonly keyboard: KeyboardProtocol;
   private settings: Settings;
 
   constructor(public profile: Profile, settings: Settings, hooks: TermHooks) {
@@ -148,6 +163,7 @@ export class TermView {
       const hex = (c: unknown, fallback: string) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
       return { error: hex(t.brightRed ?? t.red, '#f14c4c'), warn: hex(t.brightYellow ?? t.yellow, '#e5c07b') };
     });
+    this.echo = new LocalEcho(this.term, () => this.settings.localEcho);
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
     const unicode = new Unicode11Addon();
@@ -157,12 +173,18 @@ export class TermView {
       if (e.ctrlKey) window.open(uri, '_blank'); // host opens it in the default browser
     }));
 
+    // At most 32 MB of pictures per terminal; the oldest go first.
+    if (settings.inlineImages) this.term.loadAddon(new ImageAddon({ storageLimit: 32 }));
+    this.keyboard = new KeyboardProtocol(this.term);
+
     this.term.onData((d) => {
       if (this.state === 'closed') {
         if (d === '\r') hooks.reconnect(this);
         return;
       }
-      if (this.state === 'open') hooks.input(this, d);
+      if (this.state !== 'open') return;
+      hooks.input(this, d);
+      this.echo.input(d);
     });
     this.term.onResize(({ cols, rows }) => this.scheduleResize(cols, rows));
     this.term.onSelectionChange(() => hooks.selectionChanged(this));
@@ -173,9 +195,29 @@ export class TermView {
     this.term.onBell(() => {
       this.frame.classList.add('bell');
       setTimeout(() => this.frame.classList.remove('bell'), 200);
+      hooks.attention(this, 'Needs your attention');
     });
-    this.term.attachCustomKeyEventHandler((e) => hooks.key(this, e));
+    // Notifications of programs: iTerm2 style (9;text, where 9;4;… is a progress bar) and rxvt style.
+    this.term.parser.registerOscHandler(9, (data) => {
+      if (data && !/^\d+(;|$)/.test(data)) hooks.attention(this, data);
+      return true;
+    });
+    this.term.parser.registerOscHandler(777, (data) => {
+      const [kind, title, ...text] = data.split(';');
+      if (kind === 'notify') hooks.attention(this, [title, text.join(';')].filter(Boolean).join(': '));
+      return true;
+    });
+    const mac = navigator.platform.startsWith('Mac');
+    this.term.attachCustomKeyEventHandler((e) => {
+      if (!hooks.key(this, e)) return false;
+      const sequence = this.state === 'open' && !hooks.plainKeys(this) ? this.keyboard.encode(e, mac) : null;
+      if (sequence === null) return true;
+      e.preventDefault(); // no keypress after it, which would type the key again
+      this.term.input(sequence);
+      return false;
+    });
     this.term.parser.registerOscHandler(7, () => {
+      this.keyboard.reset();
       hooks.prompt?.(this);
       return false;
     });
@@ -298,6 +340,7 @@ export class TermView {
     this.term.write(chunk, () => {
       this.writing = false;
       this.unacked += chunk.length;
+      this.echo.output();
       // Acks are batched: one message per 128K rendered, or when the queue runs dry.
       if (id && (this.unacked >= 128 * 1024 || this.queue.length === 0)) {
         sendAck(id, this.unacked);
@@ -322,6 +365,8 @@ export class TermView {
    * into the new shell. Scrollback stays.
    */
   resetModes(): void {
+    this.echo.reset();
+    this.keyboard.reset();
     // Leave the alternate screen only when in it: xterm.js also restores the saved cursor on
     // ?1049l, which would send the cursor to the top-left and let new output overwrite old text.
     if (this.term.buffer.active.type === 'alternate') this.term.write('\x1b[?1049l');
@@ -366,7 +411,7 @@ export class TermView {
     const addr = this.info?.groupAddress ?? this.profile.host;
     this.metaEl.textContent = this.cwd ? shortPath(this.cwd) : '';
     this.metaEl.title = [addr, this.cwd].filter(Boolean).join('\n');
-    this.frame.title = this.remoteTitle || `${this.profile.username}@${this.profile.host}`;
+    this.frame.title = this.remoteTitle || (this.profile.localShell ? this.profile.name : `${this.profile.username}@${this.profile.host}`);
     this.dotEl.style.background = groupColor(this.group);
     this.frame.style.setProperty('--accent', groupColor(this.group));
   }
@@ -414,7 +459,7 @@ export class TermView {
     o.lineHeight = s.lineHeight;
     o.cursorStyle = s.cursorStyle;
     o.cursorBlink = s.cursorBlink;
-    o.scrollback = s.scrollback;
+    o.scrollback = this.trimmed ? Math.min(TermView.trimmedLines, s.scrollback) : s.scrollback;
     o.theme = themeFor(s);
     this.body.style.backgroundColor = String(o.theme.background);
     this.scheduleFit();
@@ -495,6 +540,21 @@ export class TermView {
   setParked(parked: boolean): void {
     this.parked = parked;
     clearTimeout(this.parkTimer);
+    if (!parked) {
+      clearTimeout(this.trimTimer);
+      this.trimTimer = 0;
+      if (this.trimmed) {
+        this.trimmed = false;
+        this.term.options.scrollback = this.settings.scrollback;
+      }
+    } else {
+      // Not restarted while it stays off screen. The setting is read when the time comes.
+      this.trimTimer ||= window.setTimeout(() => {
+        if (!this.settings.trimHidden) return;
+        this.trimmed = true;
+        this.term.options.scrollback = Math.min(TermView.trimmedLines, this.settings.scrollback);
+      }, TermView.trimAfter);
+    }
     if (parked) {
       if (this.webgl) this.parkTimer = window.setTimeout(() => this.dropWebgl(), TermView.parkRelease);
     } else if (this.useWebgl && this.opened && !this.webgl) {
@@ -504,6 +564,10 @@ export class TermView {
   }
 
   static parkRelease = 30_000;
+  static trimAfter = 600_000;
+  static readonly trimmedLines = 1000;
+  private trimTimer = 0;
+  private trimmed = false;
 
   /** E2E: whether the GPU renderer is in use. */
   get gpu(): boolean {
@@ -513,6 +577,8 @@ export class TermView {
   dispose(): void {
     clearTimeout(this.reconnectTimer);
     this.resizeObserver.disconnect();
+    clearTimeout(this.trimTimer);
+    this.echo.dispose();
     clearTimeout(this.parkTimer);
     this.dropWebgl();
     this.term.dispose();

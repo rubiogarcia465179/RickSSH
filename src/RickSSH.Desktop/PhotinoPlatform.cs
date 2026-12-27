@@ -64,6 +64,30 @@ internal sealed class PhotinoPlatform(PhotinoWindow window) : IHostPlatform
             : new ProcessStartInfo(opener, url.AbsoluteUri) { UseShellExecute = false });
     }
 
+    public void Notify(string title, string text)
+    {
+        // The texts are arguments, never part of a script: a server can choose them.
+        string[]? command = OsName switch
+        {
+            "linux" => ["notify-send", "--app-name=RickSSH", "--", title, text.Replace("&", "&amp;").Replace("<", "&lt;")],
+            "macos" => ["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, text],
+            _ => null,
+        };
+        if (command is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(command[0], command[1..]) { UseShellExecute = false })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // notify-send is not installed.
+        }
+    }
+
     private static (string Name, string[] Extensions)[] Filters(FileFilter? f) =>
         f is null ? [("All files", ["*.*"])] : [(f.Name, f.Extensions.Select(e => "*." + e).ToArray()), ("All files", ["*.*"])];
 }

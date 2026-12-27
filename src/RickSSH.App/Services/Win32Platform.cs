@@ -20,7 +20,12 @@ internal sealed class Win32Platform(UiDispatcher ui, CoreWebView2 web, Action<bo
 
     public void RunOnUiLater(Action action) => ui.PostBackground(action);
 
-    public Task<ClipboardContent> ReadClipboardAsync(string tempDir) => ui.InvokeAsync(() => ClipboardService.Read(tempDir));
+    public async Task<ClipboardContent> ReadClipboardAsync(string tempDir)
+    {
+        var (content, screenshot) = await ui.InvokeAsync(ClipboardService.Read);
+        // Packing a 4K screenshot as PNG takes a while: not on the UI thread, where typing would wait for it.
+        return screenshot is null ? content : await Task.Run(() => ClipboardService.SaveScreenshot(screenshot, tempDir));
+    }
 
     public Task WriteClipboardTextAsync(string text) => ui.InvokeAsync(() =>
     {
@@ -44,6 +49,10 @@ internal sealed class Win32Platform(UiDispatcher ui, CoreWebView2 web, Action<bo
         ui.InvokeAsync(() => FileDialogs.Save(AppWindow.Handle, title, defaultName, filter));
 
     public void SetDarkTitleBar(bool dark) => ui.Post(() => setDark(dark));
+
+    public void Notify(string title, string text) => ui.Post(AppWindow.Flash);
+
+    public void Activate() => ui.Post(AppWindow.BringToFront);
 
     public void OpenExternal(Uri url) => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
 }

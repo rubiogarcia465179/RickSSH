@@ -113,6 +113,14 @@ In the output, **ERROR** (also *fatal, critical, failed, panic*) is shown in red
 
 If a connection drops, the terminal reconnects by itself and keeps its scrollback. It keeps trying (1, 2, 5, 10, 30 s) and tries again at once when the PC wakes up, the window gets focus, or the network comes back. After you type `exit`, press **Enter** to reconnect.
 
+**Keep running when the connection drops:** session editor › *Advanced* › *Keep running when the connection drops*. The shell then runs in `tmux` on the server (it must be installed there), so a long job or Claude Code goes on while you are disconnected, and you get it back when the terminal reconnects or you open the session again, even another day. A second terminal of the same session has its own shell. Closing the tab leaves it running; type `exit`, or right-click › *End it on the server…*, to stop it. A restart of the server ends it. RickSSH uses its own tmux, without a status bar or prefix key and apart from your tmux sessions and settings. In these sessions the mouse does not reach programs such as vim, and the prompt is not coloured. bash and zsh only.
+
+**Typing on slow connections:** when the server takes long to answer, the letters you type show at once instead of after the round trip. The first letter of each line still waits for the server, which is how passwords stay hidden. It does not work in full-screen programs or in programs that draw their own cursor. *Settings › Terminal › Show letters before the server answers*.
+
+**When a terminal needs you** (it rings the bell or sends a notification), its tab shows a bell. If RickSSH is in the background you also get a desktop notification, as you do when a command of 10 s or more finishes (not in sessions kept running with tmux). In Claude Code, choose the terminal bell under `/config` › *Notifications*. *Settings › Behavior* turns it off.
+
+**A shell of your own PC** (Windows): the same opener lists PowerShell, Command Prompt and your WSL distributions under *This computer*. They work like any other terminal; the files panel, tunnels and VS Code button are only for servers.
+
 ## 5. Many terminals: side by side, like windows
 
 ![Terminals side by side, grouped by server](screenshots/split.png)
@@ -172,8 +180,8 @@ the terminal keeps the whole right side. Two tabs at the top of the column:
 | To | Do |
 |---|---|
 | Go somewhere | Double-click folders, click a folder name in the path bar, use ↑ (parent) and ⌂ (home), or click empty space in the path bar and type a path |
-| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). It starts at once, while big folders are still being read; on Linux/macOS servers a folder goes as one stream (tar), so thousands of small files take a moment, not minutes. The × next to the progress (bottom of Files, or in the status bar) cancels it: what's done stays, the half-sent file is removed. Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. Dropped *text* is typed into the terminal instead. Or the upload button. |
-| Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. |
+| Upload | **Drag files or folders** from Explorer/Finder onto the terminal (→ the folder you are in) or onto the file list (→ the folder shown, or onto a folder row). It starts at once, while big folders are still being read; on Linux/macOS servers a folder goes as one stream (tar), so thousands of small files take a moment, not minutes. The × next to the progress (bottom of Files, or in the status bar) cancels it: what's done stays, the half-sent file is removed. Photos dragged from a browser, WhatsApp, Outlook or the Photos app work too. When a **picture** dropped on the terminal has uploaded, its full path is pasted at the cursor (without Enter), so a program such as Claude Code picks it up. Dropped *text* is typed into the terminal instead. Or the upload button. |
+| Upload what you copied | Copy files (or take a screenshot) on your computer, click the terminal, **Ctrl+V**. A picture's path is pasted at the cursor once it has uploaded, as with a drop. |
 | Edit | **Double-click a file**: it opens in VS Code on your PC (all your extensions), and every save (Ctrl+S) is written back to the server, keeping its permissions. Works on routers without SFTP too; nothing is installed on the server. A save that fails says so, and saving again retries. |
 | Download | Right-click › *Download to Downloads* / *Download to…* (works on several selected files) |
 | Move to another folder | **Drag** files or folders onto a folder in the list, or onto a folder name in the path bar (that's how they go up). Hold **Ctrl** while dropping to copy instead. |
@@ -192,7 +200,7 @@ Unix shell for your user (on Junos, log in as root).
 ## 7. Copy and paste
 
 - **Ctrl+C** copies when text is selected (otherwise it sends Ctrl+C to the program, as usual). **Ctrl+V** pastes. **Ctrl+Shift+C / V** always copy / paste.
-- Pasting multi-line text uses *bracketed paste*, so the shell does not run lines by surprise.
+- Pasting multi-line text uses *bracketed paste*, so the shell does not run lines by surprise. Where the shell or program does not support it, RickSSH shows the lines and asks first (*Settings › Terminal*).
 - Right-click menu: copy, paste, select all, find, clear. In Settings you can make right-click paste directly (PuTTY style) or enable copy-on-select.
 - Remote programs (tmux, vim with OSC 52) can put text on your clipboard.
 - **Find** in the scrollback: **Ctrl+Shift+F** (Enter next, Shift+Enter previous, case and regex options).
@@ -202,6 +210,8 @@ Unix shell for your user (on Junos, log in as root).
 ![Multi-execution](screenshots/multiexec.png)
 
 **Ctrl+Shift+M** (or the broadcast button) opens multi-execution. Tick terminals in the tab bar, click a server chip, or click *N of M selected* to select all (again: none); type a command and press **Enter** to run it on all of them. **Broadcast typing** mirrors everything you type in a selected terminal to the others (useful for editing the same file on several servers). Ctrl+C in the empty command box sends Ctrl+C to all.
+
+**Saved commands** (**Ctrl+Shift+S**, or the `>_` button): keep the commands you use often. Type a few letters and press **Enter** to send one to the terminal you are in, or to all the selected ones while multi-execution is open. A command is typed and waits for your Enter, or runs at once if you ticked that (⚡). They are stored as plain text, so don't put passwords in them.
 
 ## 9. Open the folder in VS Code
 
@@ -235,6 +245,14 @@ Session editor › *Authentication* › *Key*:
 3. Switch the method to *Private / public key* (or leave *Automatic*). From now on, no password is needed.
 
 You can also point to an existing key file (it is only read, never changed) or import a key file into the vault. Copy the public key with **Copy public key**.
+
+### SSH agent and hardware security keys
+
+In the session editor › *Authentication*, choose **SSH agent or hardware security key**. RickSSH lists the keys your agent holds; pick one, because every key a server refuses counts as a failed login. The private key never reaches RickSSH.
+
+- **Windows:** start the service *OpenSSH Authentication Agent* and add a key with `ssh-add`; or use Pageant 0.77+ or 1Password's SSH agent.
+- **Linux, macOS:** the agent in `SSH_AUTH_SOCK`. If RickSSH was started from a menu, that variable may be missing.
+- **Security keys (YubiKey...):** create one with `ssh-keygen -t ed25519-sk`, add it with `ssh-add`, and touch it when RickSSH says so. The files panel opens its own connection, so it asks for a second touch.
 
 ## 12. Settings and appearance
 
@@ -274,6 +292,15 @@ Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder 
 - **Import** that file on the other computer with the same passphrase. Existing sessions are never overwritten.
 - **Import ~/.ssh/config** at any time.
 
+### Sync between your computers
+
+**Settings › Sessions › Sync between computers:** choose a folder your computers share (OneDrive, Dropbox, Syncthing, a network drive) and a passphrase of 12 characters or more. Do the same, with the same passphrase, on each computer. Changes travel a few seconds after you make them, as fast as the folder does.
+
+- Sessions, folders and tabs are synced; settings, themes and trusted host keys are not. Passwords and keys only if you tick the box.
+- If the same session was edited on two computers before they synced, the one that syncs last wins. Different sessions are joined.
+- A key *file* path is synced as text: the file has to be in the same place on the other computer. A key in the RickSSH vault travels with passwords and keys.
+- If you forget the passphrase nobody can recover it: turn sync off everywhere, delete `rickssh-sync.rickssh` and turn it on again.
+
 ## 14. Keyboard shortcuts
 
 | Action | Default |
@@ -295,6 +322,7 @@ Per session (editor › *Advanced*): terminal type, keep-alive, timeout, folder 
 | Hide / show the left column | Ctrl+B |
 | Files ⇄ Sessions | Ctrl+Shift+B |
 | Multi-execution | Ctrl+Shift+M |
+| Saved commands | Ctrl+Shift+S |
 | Tunnels | Ctrl+Shift+U |
 | Open folder in VS Code | Ctrl+Shift+E |
 | Font bigger / smaller / reset | Ctrl+= / Ctrl+- / Ctrl+0 |

@@ -307,6 +307,11 @@ public sealed class SshConnector
             }
         }
 
+        if (p.Auth == AuthKind.Agent)
+        {
+            s.Keys.AddRange((await AgentKeysAsync(p).ConfigureAwait(false)).Select(k => new AgentKeySource(k, p.Advanced.AllowLegacyAlgorithms, AnnounceSignature)));
+        }
+
         // Password sessions, and Automatic ones without a key: the password is the way in, so ask for
         // it up front (keyboard-interactive reuses it for "Password:" prompts).
         if (s.Password is null && (p.Auth == AuthKind.Password || p.Auth == AuthKind.Auto && s.Keys.Count == 0))
@@ -318,6 +323,30 @@ public sealed class SshConnector
         }
 
         return s;
+    }
+
+    /// <summary>Servers usually close the connection at the sixth failed attempt, and each refused key is one.</summary>
+    private const int MaxAgentKeys = 5;
+
+    private static async Task<List<AgentKey>> AgentKeysAsync(SessionProfile p)
+    {
+        var keys = (await SshAgent.ListAsync().ConfigureAwait(false)).Where(k => SshAgent.Algorithms(k.Type, p.Advanced.AllowLegacyAlgorithms).Length > 0).ToList();
+        if (p.AgentKey is { Length: > 0 } chosen)
+        {
+            return keys.Where(k => k.Fingerprint == chosen).Take(1).ToList() is { Count: > 0 } one
+                ? one
+                : throw new InvalidOperationException("The SSH agent does not hold this session's key now. Unlock the agent or add the key (ssh-add), or choose another in Edit session › Authentication.");
+        }
+
+        return keys.Count > 0 ? keys.Take(MaxAgentKeys).ToList() : throw new InvalidOperationException("The SSH agent holds no keys. Add one with ssh-add.");
+    }
+
+    private void AnnounceSignature(AgentKey key)
+    {
+        if (key.Hardware)
+        {
+            _prompts.Tell("Touch your security key to log in.");
+        }
     }
 
     private async Task<IPrivateKeySource> LoadKeyAsync(SessionProfile p, string keyText, string? passphrase)

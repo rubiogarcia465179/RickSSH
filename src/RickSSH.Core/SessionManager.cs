@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using RickSSH.Core.Local;
 using RickSSH.Core.Profiles;
 using RickSSH.Core.Ssh;
 using RickSSH.Core.Terminal;
@@ -16,7 +17,9 @@ public sealed record TerminalInfo(
     string KeyExchange,
     string HostKeyAlgorithm,
     bool PostQuantum,
-    bool ShellIntegration);
+    bool ShellIntegration,
+    /// <summary>A shell of this PC: the Windows build number, which tells the UI how its console wraps lines. 0 = a server.</summary>
+    int LocalBuild = 0);
 
 /// <summary>
 /// Owns live connections and terminals. Tabs of the same profile share one SSH connection
@@ -48,24 +51,30 @@ public sealed class SessionManager : IDisposable
         public int Refs;
     }
 
-    public async Task<TerminalInfo> OpenTerminalAsync(string profileId, int cols, int rows, bool forceNewConnection, CancellationToken ct, bool colorPrompt = false)
+    public async Task<TerminalInfo> OpenTerminalAsync(string profileId, int cols, int rows, bool forceNewConnection, CancellationToken ct, bool colorPrompt = false, int slot = 1)
     {
         var profile = _store.Get(profileId) ?? throw new KeyNotFoundException("Session not found.");
+        if (profile.LocalShell is { } shell)
+        {
+            return OpenLocal(profile, shell, cols, rows);
+        }
+
         var fresh = forceNewConnection || profile.Advanced.AlwaysNewConnection;
         var (key, conn) = await AcquireAsync(profile, fresh, ct).ConfigureAwait(false);
 
         var id = Ids.New();
+        var persistentName = profile.Advanced.Persistent ? TmuxPersistence.SessionName(profile.Id, slot) : null;
         TerminalSession term;
         try
         {
-            term = Create(id, conn, cols, rows, colorPrompt);
+            term = Create(id, conn, cols, rows, colorPrompt, persistentName);
         }
         catch when (!fresh)
         {
             // Typically the server's MaxSessions limit on a shared connection: use a new one.
             Release(key);
             (key, conn) = await AcquireAsync(profile, true, ct).ConfigureAwait(false);
-            term = Create(id, conn, cols, rows, colorPrompt);
+            term = Create(id, conn, cols, rows, colorPrompt, persistentName);
         }
 
         _terminalPool[id] = key;
@@ -75,11 +84,25 @@ public sealed class SessionManager : IDisposable
             kex, conn.HostKeyAlgorithm, kex.StartsWith("mlkem", StringComparison.Ordinal) || kex.StartsWith("sntrup", StringComparison.Ordinal), term.ShellIntegrationActive);
     }
 
-    private TerminalSession Create(string id, SshConnection conn, int cols, int rows, bool colorPrompt)
+    private TerminalInfo OpenLocal(SessionProfile profile, string shell, int cols, int rows)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+        {
+            throw new PlatformNotSupportedException("Local shells need Windows 10 version 1809 or newer.");
+        }
+
+        var id = Ids.New();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _terminals[id] = new TerminalSession(id, new ConPty(LocalShells.Get(shell).CommandLine, home, cols, rows), _sink);
+        return new TerminalInfo(id, profile.Id, profile.Name, profile.Host, profile.Host, "", "", "", "", false, false, Environment.OSVersion.Version.Build);
+    }
+
+    private TerminalSession Create(string id, SshConnection conn, int cols, int rows, bool colorPrompt, string? persistentName)
     {
         var mode = conn.Profile.Advanced.ShellIntegration;
-        var integrate = mode == ShellIntegrationMode.On || (mode == ShellIntegrationMode.Auto && ShellIntegration.AutoEnabled(conn.ServerVersion));
-        return new TerminalSession(id, conn, cols, rows, _sink, integrate, colorPrompt);
+        var unix = ShellIntegration.AutoEnabled(conn.ServerVersion);
+        var integrate = mode == ShellIntegrationMode.On || (mode == ShellIntegrationMode.Auto && unix);
+        return new TerminalSession(id, conn, cols, rows, _sink, integrate, colorPrompt, integrate || unix ? persistentName : null);
     }
 
     public TerminalSession? Get(string terminalId) => _terminals.GetValueOrDefault(terminalId);
@@ -136,7 +159,7 @@ public sealed class SessionManager : IDisposable
     public void Prewarm(string profileId)
     {
         var profile = _store.Get(profileId);
-        if (profile is null || profile.Advanced.AlwaysNewConnection)
+        if (profile is null || profile.LocalShell is not null || profile.Advanced.AlwaysNewConnection)
         {
             return;
         }
@@ -233,7 +256,7 @@ public sealed class SessionManager : IDisposable
             }
         }
 
-        foreach (var t in _terminals.Values.Where(t => t.Connection == conn).ToList())
+        foreach (var t in _terminals.Values.Where(t => t.Uses(conn)).ToList())
         {
             t.Abort("Connection lost: " + ex.Message);
         }

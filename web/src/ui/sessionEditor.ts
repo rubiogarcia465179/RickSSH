@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import { rpc } from '../bridge';
 import { clear, h, iconButton } from '../dom';
-import { blankProfile, newId, routeOf, type AuthKind, type BridgeHop, type GeneratedKey, type Profile, type SecretChanges, type TunnelKind, type TunnelSpec } from '../types';
+import { blankProfile, newId, routeOf, type AgentKey, type AuthKind, type BridgeHop, type GeneratedKey, type Profile, type SecretChanges, type TunnelKind, type TunnelSpec } from '../types';
 import { modal, toast } from './dialogs';
 
 type Section = 'General' | 'Authentication' | 'SSH Bridge' | 'Tunnels' | 'X11' | 'Advanced';
@@ -109,6 +109,25 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
         toast(r.ok ? 'Public key added to ~/.ssh/authorized_keys on the server.' : 'Could not install the key: ' + r.output, r.ok ? 'success' : 'error', 6000);
       };
 
+      // The keys the agent holds now; hardware keys (YubiKey...) are there once added with ssh-add.
+      const agentBox = () => {
+        const state = h('p', { class: 'hint' }, 'Asking the agent…');
+        const box = h('fieldset', {}, h('legend', {}, 'SSH agent'), state);
+        void rpc<AgentKey[]>('keys.agent').then((keys) => {
+          const options: [string, string][] = [['', 'Any key of the agent (up to 5 are tried)'], ...keys.map((k) => [k.fingerprint, `${k.comment || k.fingerprint} (${k.type.replace(/^sk-|@openssh\.com$/g, '')}${k.hardware ? ', security key' : ''})`] as [string, string])];
+          if (p.agentKey && !keys.some((k) => k.fingerprint === p.agentKey)) options.push([p.agentKey, `${p.agentKey} (not in the agent now)`]);
+          state.textContent = keys.length ? 'Pick one key if the agent holds several: each key a server refuses counts as a failed login.' : 'The agent holds no keys. Add one with ssh-add.';
+          box.append(field('Key', select(p.agentKey ?? '', options, (v) => {
+            p.agentKey = v || null;
+            p.publicKey = keys.find((k) => k.fingerprint === v)?.publicKey ?? null;
+            pubBox.value = p.publicKey ?? '';
+          })));
+          p.publicKey = keys.find((k) => k.fingerprint === p.agentKey)?.publicKey ?? p.publicKey;
+          pubBox.value = p.publicKey ?? '';
+        }).catch((e) => (state.textContent = (e as Error).message));
+        return box;
+      };
+
       const password = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: p.hasSavedPassword ? 'Saved (leave empty to keep)' : 'Not saved: you will be asked', onInput: (e: Event) => (secrets.password = (e.target as HTMLInputElement).value || undefined) });
       const passphrase = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: p.hasSavedPassphrase ? 'Saved (leave empty to keep)' : 'Only for encrypted keys', onInput: (e: Event) => (secrets.passphrase = (e.target as HTMLInputElement).value || undefined) });
 
@@ -118,15 +137,20 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
           ['Password', 'Password'],
           ['PrivateKey', 'Private / public key'],
           ['KeyboardInteractive', 'Keyboard-interactive (one-time codes)'],
-        ], (v) => (p.auth = v))),
-        h('fieldset', {}, h('legend', {}, 'Password'),
+          ['Agent', 'SSH agent or hardware security key'],
+        ], (v) => {
+          p.auth = v;
+          render();
+        })),
+        p.auth === 'Agent' ? agentBox() : null,
+        p.auth === 'Agent' ? null : h('fieldset', {}, h('legend', {}, 'Password'),
           field('Password', password, 'Stored encrypted with Windows DPAPI for your account only. With a saved password, double-click connects with no prompt.'),
           p.hasSavedPassword ? h('button', { class: 'btn plain small', onClick: () => {
             secrets.password = null;
             p.hasSavedPassword = false;
             password.placeholder = 'Will be removed on save';
           } }, 'Forget saved password') : null),
-        h('fieldset', {}, h('legend', {}, 'Key'),
+        h('fieldset', {}, h('legend', {}, 'Key'), ...(p.auth === 'Agent' ? [] : [
           h('div', { class: 'segmented' },
             ...(['none', 'file', 'vault'] as const).map((m) => h('button', { class: 'seg' + (keyMode === m ? ' on' : ''), onClick: () => {
               keyMode = m;
@@ -138,7 +162,7 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
           h('div', { class: 'button-row' },
             h('button', { class: 'btn plain small', onClick: () => void importKey() }, 'Import key file into vault...'),
             h('button', { class: 'btn plain small', onClick: () => void generate() }, 'Generate new key')),
-          field('Key passphrase', passphrase),
+          field('Key passphrase', passphrase)]),
           field('Public key (add to the server\'s ~/.ssh/authorized_keys)', pubBox),
           h('div', { class: 'button-row' },
             h('button', { class: 'btn plain small', disabled: !p.publicKey, onClick: () => void rpc('clip.writeText', { text: p.publicKey }).then(() => toast('Public key copied.')) }, 'Copy public key'),
@@ -239,6 +263,7 @@ export async function openSessionEditor(app: App, existing: Profile | null, fold
         },
       }, Object.entries(p.advanced.environment).map(([k, v]) => `${k}=${v}`).join('\n'))),
       check(p.advanced.autoReconnect, (v) => (p.advanced.autoReconnect = v), 'Reconnect automatically when the connection drops'),
+      check(p.advanced.persistent ?? false, (v) => (p.advanced.persistent = v), 'Keep running when the connection drops (needs tmux on the server): reconnecting, or opening the session again later, continues where you were. Applies to new terminals.'),
       check(p.advanced.preferFastCiphers, (v) => (p.advanced.preferFastCiphers = v), 'Prefer fastest ciphers (AES-GCM, ChaCha20)'),
       check(p.advanced.allowLegacyAlgorithms, (v) => (p.advanced.allowLegacyAlgorithms = v), 'Allow legacy algorithms (SHA-1, CBC, ssh-rsa) for very old servers and network devices'),
       check(p.advanced.alwaysNewConnection, (v) => (p.advanced.alwaysNewConnection = v), 'Separate TCP connection per tab (default: tabs share one connection)')),

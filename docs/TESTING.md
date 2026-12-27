@@ -12,14 +12,17 @@ flowchart LR
 
 | Suite | Run | Count |
 |---|---|---|
-| Core unit tests | `dotnet test tests/RickSSH.Core.Tests` | 50 |
-| Host unit tests | `dotnet test tests/RickSSH.Host.Tests` | 5 |
-| Web unit tests | `cd web && npm test` | 27 |
+| Core unit tests | `dotnet test tests/RickSSH.Core.Tests` | 117 |
+| Host unit tests | `dotnet test tests/RickSSH.Host.Tests` | 14 |
+| Web unit tests | `cd web && npm test` | 71 |
 | End-to-end | `tests/e2e/run-e2e.sh <n>` | 59 checks |
+| Newer features | `tests/e2e/run-features.sh` | 17 checks: persistent sessions, keys, pictures, SSH agent, local shells, sync |
 | Benchmark | `tools/RickSSH.Bench` | — |
 | Login paths | `RickSSH.Bench --auth-check <host> <port> <user> <password> [refused-key]` | 5 cases |
 
 ## End-to-end harness
+
+`tests/e2e/make-fixture.sh` prepares the published build (portable mode, demo sessions, test files); run it once after `./build.sh publish` and `scripts/test-sshd.sh`. If the app gives no sign of life for 10 seconds the run stops (exit code 3) and prints the text of any error box it is showing.
 
 The E2E test drives the **real, published app** through the WebView2 DevTools protocol, against three throwaway OpenSSH servers (`scripts/test-sshd.sh`: :2222 normal, :2223 demo prompt, :2224 colourless prompt; no root, no system changes). It uses real key presses, real HTML5 drag-and-drop events, real clipboard content and real file drops. It covers:
 

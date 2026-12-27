@@ -67,3 +67,27 @@ Each decision lists the options considered, what was chosen, and why. Format: li
 - **Options:** WPF hosting the WebView2 control (the first version); WinForms; a plain Win32 window.
 - **Chosen:** a plain Win32 window (`src/RickSSH.App/Win32`): one window class, a message loop that runs queued UI work in 8 ms slices and yields to keyboard and mouse input, Win32 clipboard, the Explorer Open/Save dialogs through COM.
 - **Why:** measured. WPF drew nothing (Edge renders the whole page) yet kept ~100 MB in RickSSH.exe and added ~150 ms to start-up. Without it RickSSH.exe uses ~15 MB, the window is ready in ~0.35 s instead of ~0.50 s, and the program folder is 90 MB smaller. Typing during floods stays under 1 ms (p50).
+
+## ADR-15: Local echo is drawn over the terminal, never written into it
+
+- **Options:** write predicted letters into xterm.js and undo them (what Mosh does with its own screen model); draw them on a layer above.
+- **Chosen:** a layer above (`web/src/localEcho.ts`), shown only after the server has echoed a letter where it was expected.
+- **Why:** a wrong guess disappears with the layer and can't corrupt the screen or the scrollback. Waiting for one real echo per line is what keeps passwords hidden.
+
+## ADR-16: Persistent sessions with a private, invisible tmux
+
+- **Options:** a helper on the server; Mosh; the user's own tmux; a separate tmux server.
+- **Chosen:** `tmux -L rickssh -f /dev/null`, without status bar, prefix or alternate screen, started by the same in-memory line as folder tracking.
+- **Why:** nothing is installed or written on the server, and the user's tmux is not touched. tmux keeps OSC 7 to itself, so the folder is asked with `display-message` on a separate channel. If tmux is missing the session works as a normal one and says so.
+
+## ADR-17: Sync through a file in a folder the user already shares
+
+- **Options:** a RickSSH server with accounts; Git; a cloud provider's API; one encrypted file in any shared folder.
+- **Chosen:** the file (`src/RickSSH.Core/Sync`). Each session, folder, tab and secret has its own time stamp, the newest wins, and deletions are written down.
+- **Why:** no service to run or trust. With stamps per item, edits to different sessions are both kept. Because only a written deletion deletes, an old copy brought back by the cloud service can't remove sessions.
+
+## ADR-18: Keys programs ask for are encoded beside xterm.js
+
+- **Options:** wait for xterm.js; fork it; send Shift+Enter as a fixed sequence always; implement the protocols in its key handler.
+- **Chosen:** `web/src/keyboard.ts`: Kitty level 1 and modifyOtherKeys, only while a program asks. Everything else stays with xterm.js.
+- **Why:** a fixed sequence would break programs that don't expect it. The state is cleared at every shell prompt, so a program that crashed can't leave Ctrl+C broken.

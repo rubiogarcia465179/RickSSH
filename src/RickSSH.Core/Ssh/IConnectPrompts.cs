@@ -12,4 +12,7 @@ public interface IConnectPrompts
 
     /// <summary>Asked when a password, passphrase or one-time code is needed and none is saved.</summary>
     Task<SecretAnswer?> AskSecretAsync(string sessionName, string prompt, bool offerSave);
+
+    /// <summary>Something to do outside the app before the login goes on, such as touching a security key.</summary>
+    void Tell(string text) { }
 }

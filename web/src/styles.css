@@ -456,6 +456,12 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .tab-alert { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .tab.alert-activity .tab-alert { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .tab.alert-done .tab-alert { color: var(--ok); }
+.tab.alert-attention .tab-alert, .tab.alert-attention .tab-title { color: var(--warn); }
+.qo-actions { display: inline-flex; gap: 2px; }
+.paste-preview { max-height: 220px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Letters shown before the server's echo arrives (localEcho.ts), over the terminal's canvases. */
+.local-echo { position: absolute; left: 0; z-index: 8; pointer-events: none; font-variant-ligatures: none; }
+.local-echo span { position: absolute; top: 0; white-space: pre; overflow: hidden; }
 .tab.alert-activity .tab-title, .tab.alert-done .tab-title { color: var(--text); }
 .status-xfer { cursor: pointer; }
 .status-xfer-cancel { width: 18px; height: 18px; margin-left: -2px; }

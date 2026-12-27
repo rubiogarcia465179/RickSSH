@@ -13,7 +13,7 @@ RickSSH is MIT-licensed (see [LICENSE](LICENSE)). It ships or builds on the comp
 | [.NET runtime](https://github.com/dotnet/runtime) (self-contained builds) | 9 | MIT |
 | [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) (Windows) | 1.0.4370.26 | [Microsoft WebView2 SDK license](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26/License) (BSD-style, redistributable) |
 | [Photino.NET / Photino.Native](https://github.com/tryphotino/photino.NET) (Linux, macOS) | 4.0 | Apache-2.0 |
-| [xterm.js](https://github.com/xtermjs/xterm.js) and addons (fit, search, unicode11, web-links, webgl) | 6.0 | MIT |
+| [xterm.js](https://github.com/xtermjs/xterm.js) and addons (fit, image, search, unicode11, web-links, webgl) | 6.0 | MIT |
 
 ## Build and test only (not shipped)
 

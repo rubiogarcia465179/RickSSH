@@ -27,7 +27,8 @@ public static class ShellIntegration
     /// terminal theme's prompt colour replaces, and the folder in blue. Prompts that already have colours
     /// are left alone. Like the rest, it only lives in this shell's memory.
     /// </param>
-    public static string BuildInjection(IReadOnlyDictionary<string, string>? environment, int? x11Display, bool colorPrompt = false)
+    /// <param name="persistent">Script that moves the shell into tmux (<see cref="TmuxPersistence.BuildScript"/>), or null.</param>
+    public static string BuildInjection(IReadOnlyDictionary<string, string>? environment, int? x11Display, bool colorPrompt = false, string? persistent = null)
     {
         var sb = new StringBuilder(" ");
         sb.Append("__rk_osc7(){ printf '\\033]7;file://%s%s\\033\\\\' \"${HOSTNAME:-$HOST}\" \"$PWD\"; };");
@@ -61,7 +62,15 @@ public static class ShellIntegration
             }
         }
 
-        sb.Append(" printf '\\033]777;rickssh-ready\\007'\r");
+        sb.Append(persistent);
+        sb.Append(" printf '\\033]777;rickssh-ready\\007'");
+        if (persistent is not null)
+        {
+            // Only reached when the shell was not replaced by tmux.
+            sb.Append("; printf '\\033[2m[tmux is not available on this server: this session ends if the connection drops]\\033[0m\\n'");
+        }
+
+        sb.Append('\r');
         return sb.ToString();
     }
 
@@ -72,7 +81,7 @@ public static class ShellIntegration
 
     internal static string Quote(string v) => "'" + v.Replace("'", "'\\''") + "'";
 
-    private static bool IsValidName(string k) =>
+    internal static bool IsValidName(string k) =>
         k.Length > 0 && (char.IsAsciiLetter(k[0]) || k[0] == '_') && k.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 }
 
@@ -83,6 +92,9 @@ public sealed class ShellIntegrationFilter
     private readonly StringBuilder _held = new();
 
     public bool Swallowing { get; private set; }
+
+    /// <summary>The shell was replaced by tmux (<see cref="TmuxPersistence"/>).</summary>
+    public bool Persistent { get; private set; }
 
     /// <summary>
     /// The marker is late, but the shell is still busy with the injected line: nothing came back yet
@@ -135,6 +147,7 @@ public sealed class ShellIntegrationFilter
 
         Swallowing = false;
         completed = true;
+        Persistent = all.AsSpan(0, i).Contains(TmuxPersistence.Marker, StringComparison.Ordinal);
         _held.Clear();
         // Wipe the prompt line that was on screen before the injection; the shell draws a new one.
         return "\r\u001b[K" + all[(i + ShellIntegration.ReadyMarker.Length)..];

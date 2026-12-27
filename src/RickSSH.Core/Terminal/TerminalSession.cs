@@ -1,6 +1,5 @@
 using System.Text;
 using System.Threading.Channels;
-using Renci.SshNet;
 using RickSSH.Core.Ssh;
 
 namespace RickSSH.Core.Terminal;
@@ -43,7 +42,8 @@ public sealed class TerminalSession : IDisposable
     private static readonly TimeSpan MarkerTimeoutMax = TimeSpan.FromSeconds(12);
     private DateTime _injectedAt;
 
-    private readonly ShellStream _stream;
+    private readonly ITerminalChannel _stream;
+    private readonly SshConnection? _connection;
     private readonly ITerminalSink _sink;
     private readonly Channel<byte[]> _input = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ManualResetEventSlim _resume = new(true);
@@ -54,6 +54,9 @@ public sealed class TerminalSession : IDisposable
     private readonly object _writeLock = new();
     private readonly string? _injection;
     private readonly string? _startupCommand;
+    private readonly string? _persistentName;
+    private volatile bool _persistent;
+    private volatile string? _persistentCwd;
     private readonly Timer? _quietTimer;
     private readonly Timer? _deadlineTimer;
     private Timer? _markerTimer;
@@ -63,19 +66,22 @@ public sealed class TerminalSession : IDisposable
     private bool _lastEndedWithNewline = true;
     private int _closed;
 
-    public TerminalSession(string id, SshConnection connection, int cols, int rows, ITerminalSink sink, bool shellIntegration, bool colorPrompt = false)
+    public TerminalSession(string id, SshConnection connection, int cols, int rows, ITerminalSink sink, bool shellIntegration, bool colorPrompt = false, string? persistentName = null)
     {
         Id = id;
-        Connection = connection;
+        _connection = connection;
         _sink = sink;
         var p = connection.Profile;
-        _stream = connection.Client.CreateShellStream(p.Advanced.TerminalType, (uint)Math.Max(cols, 2), (uint)Math.Max(rows, 1), 0, 0, 64 * 1024);
+        _stream = new SshTerminalChannel(connection.Client.CreateShellStream(p.Advanced.TerminalType, (uint)Math.Max(cols, 2), (uint)Math.Max(rows, 1), 0, 0, 64 * 1024));
         _startupCommand = string.IsNullOrWhiteSpace(p.Advanced.StartupCommand) ? null : p.Advanced.StartupCommand;
         ShellIntegrationActive = shellIntegration;
 
-        if (shellIntegration)
+        if (shellIntegration || persistentName is not null)
         {
-            _injection = ShellIntegration.BuildInjection(p.Advanced.Environment, p.X11.Enabled ? p.X11.RemoteDisplay : null, colorPrompt);
+            _persistentName = persistentName;
+            var script = persistentName is null ? null
+                : TmuxPersistence.BuildScript(persistentName, cols, rows, _startupCommand, p.Advanced.Environment.Where(e => ShellIntegration.IsValidName(e.Key)));
+            _injection = ShellIntegration.BuildInjection(p.Advanced.Environment, p.X11.Enabled ? p.X11.RemoteDisplay : null, colorPrompt, script);
             _integration = 1;
             _quietTimer = new Timer(_ => OnQuiet(force: false));
             _deadlineTimer = new Timer(_ => OnQuiet(force: true), null, PromptWaitMax, Timeout.InfiniteTimeSpan);
@@ -85,18 +91,71 @@ public sealed class TerminalSession : IDisposable
             OpenInput();
         }
 
-        new Thread(ReadLoop) { IsBackground = true, Name = "rickssh-term-" + id, Priority = ThreadPriority.AboveNormal }.Start();
+        Start();
+    }
+
+    /// <summary>A shell of this computer: no connection, nothing injected.</summary>
+    public TerminalSession(string id, ITerminalChannel local, ITerminalSink sink)
+    {
+        Id = id;
+        _stream = local;
+        _sink = sink;
+        OpenInput();
+        Start();
+    }
+
+    private void Start()
+    {
+        new Thread(ReadLoop) { IsBackground = true, Name = "rickssh-term-" + Id, Priority = ThreadPriority.AboveNormal }.Start();
         _ = Task.Run(WriteLoop);
     }
 
     public string Id { get; }
 
-    public SshConnection Connection { get; }
+    /// <summary>The server's connection. A local shell has none, so what needs a server (files, tunnels) stops here.</summary>
+    public SshConnection Connection => _connection ?? throw new InvalidOperationException("This terminal runs on your computer: that only works with a server.");
+
+    public bool IsLocal => _connection is null;
+
+    internal bool Uses(SshConnection connection) => _connection == connection;
 
     public bool ShellIntegrationActive { get; }
 
     /// <summary>The shell's working directory, when shell integration (or the shell itself) reports it.</summary>
-    public string? Cwd => _osc7.Cwd;
+    public string? Cwd => _persistent ? _persistentCwd : _osc7.Cwd;
+
+    /// <summary>The tmux session this terminal runs in, when it survives a lost connection.</summary>
+    public string? PersistentName => _persistent ? _persistentName : null;
+
+    /// <summary>
+    /// <see cref="Cwd"/>, asked from the server when the shell runs in tmux (which keeps the shell's
+    /// own reports to itself). Raises CwdChanged when it moved.
+    /// </summary>
+    public async Task<string?> CurrentDirAsync()
+    {
+        if (PersistentName is not { } name)
+        {
+            return Cwd;
+        }
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var (code, output, _) = await Connection.RunSplitAsync(TmuxPersistence.CwdCommand(name), cts.Token).ConfigureAwait(false);
+            var dir = output.TrimEnd('\r', '\n');
+            if (code == 0 && dir.StartsWith('/') && dir != _persistentCwd)
+            {
+                _persistentCwd = dir;
+                _sink.CwdChanged(Id, dir);
+            }
+        }
+        catch (Exception)
+        {
+            // No free channel, or the connection is going away: the last known folder will do.
+        }
+
+        return Cwd;
+    }
 
     public void Write(string text) => _input.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
 
@@ -106,7 +165,14 @@ public sealed class TerminalSession : IDisposable
     {
         if (Volatile.Read(ref _closed) == 0 && cols > 0 && rows > 0)
         {
-            _stream.ChangeWindowSize((uint)cols, (uint)rows, 0, 0);
+            try
+            {
+                _stream.Resize(cols, rows);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or Renci.SshNet.Common.SshException)
+            {
+                // The shell just ended and the reader has not reported it yet: nothing left to resize.
+            }
         }
     }
 
@@ -124,19 +190,27 @@ public sealed class TerminalSession : IDisposable
         var bytes = new byte[128 * 1024];
         var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
         var decoder = Encoding.UTF8.GetDecoder();
-        var reason = "Session closed by the server.";
+        var reason = IsLocal ? "The shell ended." : "Session closed by the server.";
         try
         {
             while (true)
             {
-                _resume.Wait();
+                if (Volatile.Read(ref _closed) == 0)
+                {
+                    _resume.Wait(); // once closed, never wait again: a local console needs its last output read
+                }
+
                 var n = _stream.Read(bytes, 0, bytes.Length);
                 if (n == 0)
                 {
                     // Channel closed: a normal `exit`, or the whole connection died? SSH.NET flags a
                     // dead transport a moment after the channel ends, so give it that moment.
-                    Thread.Sleep(30);
-                    if (!Connection.IsConnected)
+                    if (!IsLocal)
+                    {
+                        Thread.Sleep(30);
+                    }
+
+                    if (_connection is { IsConnected: false })
                     {
                         reason = "Connection lost: the server closed the connection.";
                     }
@@ -189,6 +263,7 @@ public sealed class TerminalSession : IDisposable
                 text = _filter.Process(text, out var completed);
                 if (completed)
                 {
+                    _persistent = _filter.Persistent;
                     FinishIntegration(sendEnter: false);
                 }
             }
@@ -266,7 +341,7 @@ public sealed class TerminalSession : IDisposable
         {
             lock (_writeLock)
             {
-                _stream.WriteByte((byte)'\r');
+                _stream.Write([(byte)'\r'], 0, 1);
                 _stream.Flush();
             }
         }
@@ -294,7 +369,8 @@ public sealed class TerminalSession : IDisposable
 
     private void OpenInput()
     {
-        if (_inputOpen.TrySetResult() && _startupCommand is not null)
+        // In tmux the start-up command ran when its session was created, not again on every reconnect.
+        if (_inputOpen.TrySetResult() && _startupCommand is not null && !_persistent)
         {
             Write(_startupCommand + "\r");
         }

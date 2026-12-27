@@ -12,7 +12,8 @@ internal static partial class Native
     public const int SIZE_MINIMIZED = 1;
     public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000, WS_CLIPCHILDREN = 0x02000000;
     public const int CW_USEDEFAULT = unchecked((int)0x80000000);
-    public const int SW_SHOWNORMAL = 1, SW_SHOWMINIMIZED = 2, SW_SHOWMAXIMIZED = 3;
+    public const int SW_SHOWNORMAL = 1, SW_SHOWMINIMIZED = 2, SW_SHOWMAXIMIZED = 3, SW_RESTORE = 9;
+    public const uint FLASHW_TRAY = 0x2, FLASHW_TIMERNOFG = 0xC;
     public const uint PM_REMOVE = 0x0001;
     public const uint QS_INPUT = 0x0407, QS_ALLINPUT = 0x04FF;
     public const uint MWMO_INPUTAVAILABLE = 0x0004;
@@ -71,6 +72,26 @@ internal static partial class Native
         public POINT minPosition, maxPosition;
         public RECT normalPosition;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FLASHWINFO
+    {
+        public uint cbSize;
+        public IntPtr hwnd;
+        public uint dwFlags, uCount, dwTimeout;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FlashWindowEx(in FLASHWINFO info);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetForegroundWindow(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsIconic(IntPtr hwnd);
 
     [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true)]
     public static partial ushort RegisterClassEx(ref WNDCLASSEX wc);

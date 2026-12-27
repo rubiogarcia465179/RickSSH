@@ -30,7 +30,12 @@ public sealed class ExportPayload
 /// </summary>
 public static class ProfileExporter
 {
-    private const int Iterations = 600_000;
+    internal const int Iterations = 600_000;
+
+    /// <summary>The vault entries a session can have.</summary>
+    internal static IEnumerable<string> SecretKeysOf(SessionProfile s) =>
+        new[] { SecretKeys.Password(s.Id), SecretKeys.Passphrase(s.Id), SecretKeys.PrivateKey(s.Id) }
+            .Concat(s.Bridges.Select(b => SecretKeys.Password(BridgeHop.SecretId(s.Id, b.Id))));
 
     public static string Export(ProfileStore store, CredentialVault vault, string passphrase, bool includeSecrets)
     {
@@ -39,8 +44,7 @@ public static class ProfileExporter
         {
             foreach (var s in payload.Profiles.Sessions)
             {
-                foreach (var secretKey in new[] { SecretKeys.Password(s.Id), SecretKeys.Passphrase(s.Id), SecretKeys.PrivateKey(s.Id) }
-                             .Concat(s.Bridges.Select(b => SecretKeys.Password(BridgeHop.SecretId(s.Id, b.Id)))))
+                foreach (var secretKey in SecretKeysOf(s))
                 {
                     if (vault.Get(secretKey) is { } v)
                     {
@@ -59,8 +63,28 @@ public static class ProfileExporter
 
         var plain = JsonSerializer.SerializeToUtf8Bytes(payload, CoreJson.Default.ExportPayload);
         var salt = RandomNumberGenerator.GetBytes(16);
+        var key = DeriveKey(passphrase, salt, Iterations);
+        try
+        {
+            return Seal(plain, key, salt, "rickssh-export");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    internal static byte[] DeriveKey(string passphrase, byte[] salt, int iterations = Iterations) =>
+        // The count comes from the file: a damaged one must not hang the app.
+        iterations is < 100_000 or > 10_000_000
+            ? throw new InvalidDataException("Not a RickSSH file.")
+            : Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, iterations, HashAlgorithmName.SHA256, 32);
+
+    /// <summary>AES-256-GCM with a new nonce, as text.</summary>
+    internal static string Seal(byte[] plain, byte[] key, byte[] salt, string format)
+    {
         var nonce = RandomNumberGenerator.GetBytes(12);
-        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, Iterations, HashAlgorithmName.SHA256, 32);
         var cipher = new byte[plain.Length];
         var tag = new byte[16];
         using (var gcm = new AesGcm(key, 16))
@@ -68,10 +92,9 @@ public static class ProfileExporter
             gcm.Encrypt(nonce, plain, cipher, tag);
         }
 
-        CryptographicOperations.ZeroMemory(plain);
-        CryptographicOperations.ZeroMemory(key);
         return JsonSerializer.Serialize(new ExportBundle
         {
+            Format = format,
             Iterations = Iterations,
             Salt = Convert.ToBase64String(salt),
             Nonce = Convert.ToBase64String(nonce),
@@ -83,14 +106,21 @@ public static class ProfileExporter
     /// <summary>Decrypts a bundle. Throws <see cref="CryptographicException"/> on a wrong passphrase.</summary>
     public static ExportPayload Decrypt(string bundleJson, string passphrase)
     {
-        var b = JsonSerializer.Deserialize(bundleJson, CoreJson.Default.ExportBundle)
-                ?? throw new InvalidDataException("Not a RickSSH export.");
-        if (b.Format != "rickssh-export")
-        {
-            throw new InvalidDataException("Not a RickSSH export.");
-        }
+        var b = Parse(bundleJson, "rickssh-export");
+        var key = DeriveKey(passphrase, Convert.FromBase64String(b.Salt), b.Iterations);
+        var plain = Open(b, key);
+        CryptographicOperations.ZeroMemory(key);
+        return JsonSerializer.Deserialize(plain, CoreJson.Default.ExportPayload)!;
+    }
 
-        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), Convert.FromBase64String(b.Salt), b.Iterations, HashAlgorithmName.SHA256, 32);
+    internal static ExportBundle Parse(string json, string format)
+    {
+        var b = JsonSerializer.Deserialize(json, CoreJson.Default.ExportBundle);
+        return b?.Format == format ? b : throw new InvalidDataException("Not a RickSSH " + format["rickssh-".Length..] + ".");
+    }
+
+    internal static byte[] Open(ExportBundle b, byte[] key)
+    {
         var cipher = Convert.FromBase64String(b.Ciphertext);
         var plain = new byte[cipher.Length];
         using (var gcm = new AesGcm(key, 16))
@@ -98,8 +128,7 @@ public static class ProfileExporter
             gcm.Decrypt(Convert.FromBase64String(b.Nonce), cipher, Convert.FromBase64String(b.Tag), plain);
         }
 
-        CryptographicOperations.ZeroMemory(key);
-        return JsonSerializer.Deserialize(plain, CoreJson.Default.ExportPayload)!;
+        return plain;
     }
 
     /// <summary>Adds the bundle's sessions under fresh ids (never overwrites existing ones).</summary>

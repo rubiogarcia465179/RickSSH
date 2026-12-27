@@ -29,6 +29,8 @@ public sealed class AppPaths
     public string KnownHosts => Path.Combine(ConfigDir, "known_hosts.json");
     public string WindowState => Path.Combine(ConfigDir, "window.json");
     public string Vault => Path.Combine(SecretDir, "vault.bin");
+    /// <summary>Where the sync folder is; each computer has its own.</summary>
+    public string Sync => Path.Combine(SecretDir, "sync.json");
     public string WebViewData => Path.Combine(SecretDir, "WebView2");
 
     public static AppPaths Default()

@@ -167,6 +167,15 @@ export function contextMenu(x: number, y: number, items: MenuItem[]): void {
 
 export { icon };
 
+/** Several lines about to be pasted where each one would run at once. Enter cancels: the paste must be deliberate. */
+export async function riskyPasteDialog(text: string, terminals: number): Promise<boolean> {
+  const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+  const body = h('div', {},
+    h('p', {}, `${lines.length === 1 ? 'This text ends with Enter, so it runs' : `These ${lines.length} lines run one after another`} as soon as you paste${terminals > 1 ? `, on ${terminals} terminals` : ''}:`),
+    h('pre', { class: 'paste-preview' }, lines.slice(0, 50).join('\n') + (lines.length > 50 ? `\n… ${lines.length - 50} more` : '')));
+  return (await modal('Paste and run?', body, [{ label: 'Paste and run', kind: 'danger' }, { label: 'Cancel', kind: 'primary' }])) === 0;
+}
+
 /** Before uploading node_modules, .git and the like: leave them out (the usual choice), send all, or stop. */
 export async function heavyUploadDialog(d: { folders: { name: string; files: number; bytes: number; partial: boolean }[] }): Promise<'skip' | 'all' | null> {
   const size = (b: number) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + ' GB' : b >= 1 << 20 ? Math.round(b / (1 << 20)) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');

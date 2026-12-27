@@ -90,7 +90,8 @@ export const sendInputMany = (ids: string[], data: string) => wv.postMessage(SOH
 export const sendAck = (id: string, chars: number) => wv.postMessage(SOH + 'a' + id + SOH + chars);
 export const sendResize = (id: string, cols: number, rows: number) => wv.postMessage(SOH + 'r' + id + SOH + cols + ',' + rows);
 
-type DropMeta = { term: string; dir?: string | null; fallbackDir?: string | null };
+/** announce: the host answers with a "dropped" event (paths on the server) when the upload is complete. */
+type DropMeta = { term: string; dir?: string | null; fallbackDir?: string | null; announce?: boolean };
 
 /**
  * Files dropped from the file manager.

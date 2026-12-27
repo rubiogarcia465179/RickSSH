@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using RickSSH.Core.Import;
 using RickSSH.Core.Profiles;
 using RickSSH.Core.Security;
+using RickSSH.Core.Sync;
 
 namespace RickSSH.Core;
 
@@ -20,6 +21,9 @@ namespace RickSSH.Core;
 [JsonSerializable(typeof(Dictionary<string, List<KnownHostEntry>>))]
 [JsonSerializable(typeof(ExportBundle))]
 [JsonSerializable(typeof(ExportPayload))]
+[JsonSerializable(typeof(SyncConfig))]
+[JsonSerializable(typeof(SyncFile))]
+[JsonSerializable(typeof(Dictionary<string, SyncMark>))]
 public sealed partial class CoreJson : JsonSerializerContext
 {
 }

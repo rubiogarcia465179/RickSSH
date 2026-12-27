@@ -7,6 +7,7 @@ import { TERMINAL_THEMES, type TermTheme } from '../terminalThemes';
 import { ACTION_LABELS, DEFAULT_SHORTCUTS, comboFromEvent, conflicts, type ActionId } from '../shortcuts';
 import { confirmDialog, modal, promptDialog, toast } from './dialogs';
 import { importMobaXterm } from './sidebar';
+import { syncSettings } from './syncSettings';
 
 type Tab = 'Appearance' | 'Terminal' | 'Behavior' | 'Shortcuts' | 'Sessions';
 
@@ -272,9 +273,13 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
       field('Scrollback lines', num(s.scrollback, (v) => (s.scrollback = v), { min: 1000, max: 200000, step: 1000 }))),
     check(s.cursorBlink, (v) => (s.cursorBlink = v), 'Blinking cursor'),
     check(s.colorPrompt, (v) => (s.colorPrompt = v), 'Colour the prompt when the server\'s has no colours (e.g. macOS): user@host in the theme\'s prompt colour. Applies to new terminals.'),
+    field('Show letters before the server answers', select(s.localEcho, [['auto', 'On slow connections'], ['on', 'Always'], ['off', 'Never']], (v) => (s.localEcho = v))),
+    check(s.inlineImages, (v) => (s.inlineImages = v), 'Show pictures that programs draw in the terminal (Sixel and iTerm2 formats). Applies to new terminals.'),
+    check(s.trimHidden, (v) => (s.trimHidden = v), 'Save memory: keep only the last 1,000 lines of terminals not looked at for 10 minutes (older lines are lost)'),
     field('Renderer', select(s.renderer, [['webgl', 'GPU (WebGL) - fastest'], ['dom', 'DOM - compatibility']], (v) => (s.renderer = v))),
     h('h3', {}, 'Copy and paste'),
     check(s.smartCopyPaste, (v) => (s.smartCopyPaste = v), 'Ctrl+C copies when text is selected (otherwise sends ^C); Ctrl+V pastes'),
+    check(s.pasteWarning, (v) => (s.pasteWarning = v), 'Ask before pasting several lines where they would run at once'),
     check(s.copyOnSelect, (v) => (s.copyOnSelect = v), 'Copy on select'),
     field('Right click', select(s.rightClick, [['menu', 'Show menu'], ['paste', 'Copy selection / paste (PuTTY style)']], (v) => (s.rightClick = v))));
 
@@ -285,6 +290,8 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
     check(s.autoOpenFiles, (v) => (s.autoOpenFiles = v), 'Show the server\'s files when connected'),
     check(s.serverStats, (v) => (s.serverStats = v), 'Show the server\'s CPU, memory and disk in the status bar'),
     field('Session list order', select(s.sidebarSort, [['alpha', 'A–Z'], ['manual', 'My own order (drag and drop)']], (v) => (s.sidebarSort = v))),
+    h('h3', {}, 'Notifications'),
+    check(s.notifications, (v) => (s.notifications = v), 'Notify me when a terminal needs me (bell, or a command of 10 s or more finished) while RickSSH is in the background'),
     h('h3', {}, 'VS Code'),
     field('VS Code executable (leave empty to find it automatically)', h('input', { class: 'input', value: s.codePath, placeholder: 'auto', onInput: (e: Event) => (s.codePath = (e.target as HTMLInputElement).value) })),
     h('p', { class: 'hint' }, 'Needs the "Remote - SSH" extension. VS Code connects with its own SSH client: keys in ~/.ssh or your ssh-agent work silently, otherwise VS Code asks for the password.'));
@@ -329,7 +336,8 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
       h('button', { class: 'btn plain small', onClick: () => void exportSessions() }, 'Export sessions…'),
       h('button', { class: 'btn plain small', onClick: () => void importSessions() }, 'Import export file…'),
       h('button', { class: 'btn plain small', onClick: async () => toast(await importMobaXterm()) }, 'Import from MobaXterm'),
-      h('button', { class: 'btn plain small', onClick: async () => toast(`Imported ${await rpc<number>('profiles.importSshConfig')} host(s).`) }, 'Import ~/.ssh/config')));
+      h('button', { class: 'btn plain small', onClick: async () => toast(`Imported ${await rpc<number>('profiles.importSshConfig')} host(s).`) }, 'Import ~/.ssh/config')),
+    syncSettings());
 
   const pages: Record<Tab, () => HTMLElement> = { Appearance: appearance, Terminal: terminal, Behavior: behavior, Shortcuts: shortcuts, Sessions: sessions };
   const nav = h('div', { class: 'editor-nav', role: 'tablist' });
@@ -353,7 +361,7 @@ export async function openSettingsDialog(app: App, startTab: Tab = 'Appearance')
   const navCol = h('div', { class: 'editor-nav-col' }, nav, h('div', { class: 'settings-version muted' }, `Version ${app.version}`));
   const r = await modal('Settings', h('div', { class: 'editor' }, navCol, h('div', { class: 'editor-main' }, page)), [
     { label: 'Defaults', onClick: () => {
-      Object.assign(s, structuredClone(DEFAULT_SETTINGS), { openProfiles: s.openProfiles, viewMode: s.viewMode, customThemes: s.customThemes, customTerminalThemes: s.customTerminalThemes });
+      Object.assign(s, structuredClone(DEFAULT_SETTINGS), { openProfiles: s.openProfiles, viewMode: s.viewMode, customThemes: s.customThemes, customTerminalThemes: s.customTerminalThemes, savedCommands: s.savedCommands });
       editing = null;
       editingTerm = null;
       preview();

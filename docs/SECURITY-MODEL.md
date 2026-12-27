@@ -180,6 +180,7 @@ flowchart TD
 |---|---|---|
 | **Public key** | Your private key signs the session id; the server checks it against `~/.ssh/authorized_keys`. Nothing secret crosses the network. | Best. Use it for everything you can. |
 | **Password** | Sent inside the encrypted, server-verified channel. | Fine with strong, unique passwords; a compromised server learns it. |
+| **SSH agent / security key** | The agent signs the session id; RickSSH never sees the private key. With a FIDO2 key each login needs a touch. | Best where you can. Agent *forwarding* is not offered: a server could use your keys. |
 | **Keyboard-interactive** | The server asks questions (password, one-time code). RickSSH answers password prompts from the vault and asks you for anything else. | For 2FA/OTP setups. |
 
 **Auto** mode uses the session's key if one is set (vault or file), then the password (saved, or asked once), then keyboard-interactive. If the key is refused and no password is saved, RickSSH asks for the password and tries again. Default keys in `~/.ssh` are **not** tried unless you pick one in the session: every refused key counts as a failed login attempt on the server (`MaxAuthTries`, fail2ban), and on servers that allow only `publickey,password` it used to end the login before the password was asked.
@@ -217,6 +218,10 @@ DPAPI and Keychain secrets only open on the machine that made them, so **Export 
 - Secrets are included only if you choose so.
 - Import never overwrites: sessions get new ids; tabs are matched by name.
 
+### Sync between computers
+
+The sync file uses the same encryption, in a folder you choose, so the service behind it (OneDrive, Dropbox...) sees only ciphertext, its size and when it changes. The passphrase must have 12 characters or more and is kept in the vault, as is the record of the last sync. Someone who can write to the folder can delete the file or bring back an old copy, which the next sync repairs from what each computer has; they can't read it or put in sessions of their own without the passphrase. Host keys are not synced: each computer checks its servers itself.
+
 ## 9. Features with a security angle
 
 | Feature | What it does | Safety notes |
@@ -226,6 +231,8 @@ DPAPI and Keychain secrets only open on the machine that made them, so **Export 
 | **Tunnels** | `-L`, `-R`, `-D` via SSH.NET. | Local listeners bind to `127.0.0.1` by default; binding to `0.0.0.0` exposes the tunnel to your network. |
 | **Clipboard** | Paste uses bracketed paste; OSC 52 lets remote programs set your clipboard. | Bracketed paste stops a pasted newline from running a command by surprise in modern shells. OSC 52 is write-only (remote programs cannot read your clipboard). |
 | **VS Code button** | Starts VS Code Remote-SSH with a `vscode-remote://` URI. | VS Code makes its own connection with the system OpenSSH and its own `~/.ssh/known_hosts`; RickSSH's vault is not shared with it. |
+| **Local shells** | PowerShell, Command Prompt or WSL in a Windows pseudo console. | They run as you. A session can only name an installed shell, never a command, so an imported or synced file can't start another program. |
+| **Pictures** | Sixel and iTerm2 pictures are decoded in the web view. | At most 32 MB per terminal. The page's policy allows WebAssembly for the decoder, and still no script from outside. |
 | **Public IP lookup** | Only when you click "Show public IP": one HTTPS request to `api.ipify.org`. | Local addresses are read from the OS; nothing is sent otherwise. |
 
 ## 10. The UI sandbox

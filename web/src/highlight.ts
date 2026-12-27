@@ -73,6 +73,9 @@ export class KeywordHighlighter {
     for (let y = from; y <= cursor; y++) {
       const line = b.getLine(y);
       if (!line) continue;
+      // Most lines have no keyword: a plain text check first, cell by cell only when one matches.
+      // This runs after every bit of output, the echo of each key included.
+      if (!findKeywords(line.translateToString(true)).length) continue;
       // Characters → cells (wide characters take two cells).
       let text = '';
       const cellOf: number[] = [];

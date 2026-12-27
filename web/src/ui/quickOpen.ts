@@ -1,6 +1,6 @@
 import type { App } from '../app';
 import { h, icon } from '../dom';
-import type { Profile } from '../types';
+import type { LocalShell, Profile } from '../types';
 
 /** Looks like what you would type after `ssh`: user@host, host:port, an IP, a dotted name, or `ssh …`. */
 export function looksLikeTarget(q: string): boolean {
@@ -21,7 +21,8 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
   document.querySelector('.quick-open')?.remove();
   const input = h('input', { class: 'input', placeholder: 'user@host, or the name of a saved session', 'aria-label': 'New SSH session', spellcheck: 'false', title: 'Shift+Enter opens a saved session on a new connection' });
   const list = h('div', { class: 'qo-list', role: 'listbox' });
-  type Item = { kind: 'session'; s: Profile } | { kind: 'connect'; target: string };
+  type Item = { kind: 'session'; s: Profile } | { kind: 'connect'; target: string } | { kind: 'local'; shell: LocalShell };
+  let shells: LocalShell[] = [];
   let items: Item[] = [];
   let index = 0;
 
@@ -62,7 +63,9 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     const raw = input.value.trim();
     const connect: Item[] = looksLikeTarget(raw) ? [{ kind: 'connect', target: raw }] : [];
     const first = /@|^ssh\s|^\d{1,3}(\.\d{1,3}){3}/.test(raw) || sessions.length === 0;
-    items = first ? [...connect, ...sessions] : [...sessions, ...connect];
+    const local = shells.filter((x) => !q || x.name.toLowerCase().includes(q)).map((shell): Item => ({ kind: 'local', shell }));
+    // Nothing typed: right after the recent ones, or a long list of sessions would hide them.
+    items = !q ? [...sessions.slice(0, recent.length), ...local, ...sessions.slice(recent.length)] : first ? [...connect, ...sessions, ...local] : [...sessions, ...connect, ...local];
     index = Math.min(index, Math.max(0, items.length - 1));
     const row = (it: Item, i: number) => h('div', {
       class: 'qo-item' + (it.kind === 'connect' ? ' connect' : '') + (i === index ? ' on' : ''),
@@ -73,12 +76,15 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
       },
     }, ...(it.kind === 'connect'
       ? [icon('bolt', 14), h('span', { class: 'qo-name' }, `Connect to ${it.target.replace(/^ssh\s+/, '')}`), h('span', { class: 'qo-sub' }, 'without saving a session'), h('span', { class: 'qo-folder' }, 'Enter')]
+      : it.kind === 'local' ? [icon('commands', 14), h('span', { class: 'qo-name' }, it.shell.name)]
       : [icon('server', 14), h('span', { class: 'qo-name' }, it.s.name), h('span', { class: 'qo-sub' }, `${it.s.username ? it.s.username + '@' : ''}${it.s.host}${it.s.port !== 22 ? ':' + it.s.port : ''}`), h('span', { class: 'qo-folder' }, [app.doc.spaces.find((x) => x.id === it.s.spaceId)?.name, folderPath(it.s.folderId)].filter(Boolean).join(' · '))]));
     const rows: HTMLElement[] = items.map(row);
-    if (recent.length) {
-      rows.splice(0, 0, h('div', { class: 'qo-section' }, 'Recent'));
-      if (items.length > recent.length) rows.splice(recent.length + 1, 0, h('div', { class: 'qo-section' }, 'All sessions'));
-    }
+    // Headings, from the bottom up so the positions above stay right.
+    const heading = (at: number, text: string) => rows.splice(at, 0, h('div', { class: 'qo-section' }, text));
+    const localAt = q ? items.length - local.length : recent.length;
+    if (!q && (recent.length || local.length) && sessions.length > recent.length) heading(localAt + local.length, 'All sessions');
+    if (local.length) heading(localAt, 'This computer');
+    if (recent.length) heading(0, 'Recent');
     list.replaceChildren(...rows,
       h('div', { class: 'qo-item new', onMousedown: (e: MouseEvent) => {
         e.preventDefault();
@@ -98,6 +104,7 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
     close();
     if (!it) return;
     if (it.kind === 'connect') return void app.quickConnect(it.target, near?.after);
+    if (it.kind === 'local') return void app.openLocal(it.shell.key, near?.after);
     if (near) app.setPlacement({ after: near.after });
     void app.open(it.s.id, fresh, true).then(() => onOpened?.(it.s.id));
   };
@@ -122,4 +129,8 @@ export function openQuickOpen(app: App, onOpened?: (profileId: string) => void, 
   document.body.append(overlay);
   render();
   input.focus();
+  void app.localShells().then((found) => {
+    shells = found;
+    if (overlay.isConnected && shells.length) render();
+  });
 }

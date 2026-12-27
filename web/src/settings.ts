@@ -1,10 +1,19 @@
 import type { ITheme } from '@xterm/xterm';
 import { findAppTheme, terminalThemeFor, type AppTheme } from './appThemes';
 import { DEFAULT_TERMINAL_THEME, findTermTheme, LEGACY_TERMINAL_THEMES, xtermTheme, type TermTheme } from './terminalThemes';
+import type { EchoMode } from './localEcho';
 import { DEFAULT_SHORTCUTS, type ActionId } from './shortcuts';
 
 /** Terminal colour scheme that follows the app theme. */
 export const FOLLOW_APP = 'Match app theme';
+
+/** A command kept for later; run = press Enter after typing it. */
+export interface SavedCommand {
+  id: string;
+  name: string;
+  command: string;
+  run: boolean;
+}
 
 export interface Settings {
   fontFamily: string;
@@ -47,6 +56,17 @@ export interface Settings {
   highlightKeywords: boolean;
   /** The server's CPU, memory and disk in the status bar (Linux servers). */
   serverStats: boolean;
+  /** Show typed letters before the server echoes them: on slow connections, always, or never. */
+  localEcho: EchoMode;
+  /** Ask before pasting several lines where they would run at once. */
+  pasteWarning: boolean;
+  /** Tell when a terminal needs you (bell, a program's notification, a long command) while RickSSH is in the background. */
+  notifications: boolean;
+  /** Keep only the last lines of terminals that have been off screen for a while (less memory). */
+  trimHidden: boolean;
+  /** Show pictures that programs draw (Sixel and iTerm2 formats). */
+  inlineImages: boolean;
+  savedCommands: SavedCommand[];
   restoreSessions: boolean;
   /** 2: files panel on Ctrl+B, and sessions not reopened at startup unless turned on again. */
   version: number;
@@ -85,6 +105,12 @@ export const DEFAULT_SETTINGS: Settings = {
   fileSortDesc: false,
   highlightKeywords: true,
   serverStats: true,
+  localEcho: 'auto',
+  pasteWarning: true,
+  notifications: true,
+  trimHidden: false,
+  inlineImages: true,
+  savedCommands: [],
   restoreSessions: false, // Like MobaXterm: only connect, and ask for passwords, when a session is opened
   version: 7,
   openProfiles: [],

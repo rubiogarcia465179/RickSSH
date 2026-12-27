@@ -3,6 +3,36 @@
 
 ## Unreleased
 
+- **Fixed:** resizing a terminal at the moment its shell ended could show an error box ("Cannot access a disposed
+  object") that held up the whole app; closing a terminal while the layout was moving could leave it half drawn.
+- **Shells of this PC beside your servers** (Windows): PowerShell, Command Prompt and your WSL distributions are in the
+  session opener (*+*, Ctrl+Shift+P) under *This computer*. A file dropped on one pastes its path.
+- **SSH agent and hardware security keys:** a new login method uses the keys held by the Windows OpenSSH agent, Pageant
+  0.77+, 1Password and other compatible agents, or `SSH_AUTH_SOCK` on Linux and macOS. FIDO2 keys (YubiKey...) work
+  through the agent, and RickSSH tells you when to touch them.
+- **Pictures in the terminal:** programs that draw Sixel or iTerm2 pictures (chafa, timg, matplotlib...) show them.
+- **Shift+Enter, Ctrl+Enter, Ctrl+Tab... reach the programs that ask for them** (Kitty keyboard protocol, level 1, and
+  xterm's modifyOtherKeys), also inside persistent sessions with tmux 3.2 or newer.
+- **Sync sessions between computers** (Settings › Sessions): one encrypted file in a folder you already share
+  (OneDrive, Dropbox, a network drive). Edits on two computers are joined session by session. Passwords and keys only
+  if you ask.
+- **Instant typing on slow connections:** when the server takes more than about 30 ms to answer, the letters you type
+  show at once and its echo takes their place. Off for passwords (nothing shows until the server has echoed a letter),
+  full-screen programs and programs that draw their own cursor. Settings › Terminal.
+- **Sessions that survive a lost connection** (session editor › Advanced, needs `tmux` on the server): what is running
+  keeps running, and reconnecting or opening the session again continues where you were. RickSSH uses its own tmux
+  server, separate from yours. *Close* leaves it running; right-click › *End it on the server…* stops it.
+- **"This terminal needs you":** a bell or a program's notification marks the tab, and while RickSSH is in the
+  background shows a desktop notification and flashes the taskbar. Also for commands of 10 s or more.
+- **Saved commands (Ctrl+Shift+S):** search, Enter, sent to the terminal or to all selected ones in multi-execution.
+- **Asks before pasting several lines** where the shell would run them at once.
+- **Save memory (off by default):** terminals not looked at for 10 minutes keep only their last 1,000 lines.
+- **Pictures dropped or pasted (Ctrl+V) on a terminal reach the program running in it:** once uploaded, their full
+  path on the server is pasted at the cursor (no Enter), so Claude Code and similar tools see the image. Other files
+  only upload, as before.
+- **Less work while you type and switch windows:** coming back to RickSSH no longer redraws every glyph of every
+  terminal (only after a minute away, when the PC may have slept), the ERROR/WARN colouring skips lines without those
+  words, and pasting a screenshot no longer holds up the window while it is packed as PNG.
 - **Several SSH bridges per session**, with **+ Add bridge**: PC → bridge 1 → bridge 2 → … → device in one
   double-click. A bridge is a saved session or typed in place with its own user and password (kept encrypted, under
   the session: deleting or duplicating the session covers it). The editor shows the whole route. Older single-bridge

@@ -92,6 +92,11 @@ public sealed class ProfileStore
     public SessionProfile Upsert(SessionProfile profile)
     {
         Validate(profile);
+        if (profile.LocalShell is not null)
+        {
+            throw new ArgumentException("A shell of this computer is not saved as a session.");
+        }
+
         lock (_gate)
         {
             if (profile.FolderId is not null && _doc.Folders.All(f => f.Id != profile.FolderId))
@@ -471,6 +476,25 @@ public sealed class ProfileStore
 
         Changed?.Invoke();
         return deletedSessions;
+    }
+
+    /// <summary>Changes the whole document in one step (sync). Saved and announced only if something changed.</summary>
+    internal void Update(Func<ProfileDocument, ProfileDocument> change)
+    {
+        lock (_gate)
+        {
+            var before = JsonSerializer.Serialize(_doc, CoreJson.Default.ProfileDocument);
+            var next = change(Clone(_doc));
+            if (JsonSerializer.Serialize(next, CoreJson.Default.ProfileDocument) == before)
+            {
+                return;
+            }
+
+            _doc = next;
+            SaveLocked();
+        }
+
+        Changed?.Invoke();
     }
 
     /// <summary>Adds many sessions at once (import). Returns how many were added.</summary>

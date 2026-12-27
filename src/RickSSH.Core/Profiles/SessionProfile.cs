@@ -7,6 +7,8 @@ public enum AuthKind
     Password,
     PrivateKey,
     KeyboardInteractive,
+    /// <summary>A key held by the SSH agent, including hardware security keys.</summary>
+    Agent,
 }
 
 public enum TunnelKind
@@ -63,6 +65,8 @@ public sealed class AdvancedSettings
     public bool AllowLegacyAlgorithms { get; set; }
     /// <summary>Open a separate TCP connection per tab instead of multiplexing channels.</summary>
     public bool AlwaysNewConnection { get; set; }
+    /// <summary>Run the shell in tmux on the server, so it survives a lost connection.</summary>
+    public bool Persistent { get; set; }
     public Dictionary<string, string> Environment { get; set; } = new();
 }
 
@@ -99,6 +103,12 @@ public sealed class SessionProfile
     public string? SpaceId { get; set; }
 
     public AuthKind Auth { get; set; } = AuthKind.Auto;
+
+    /// <summary>With <see cref="AuthKind.Agent"/>: the fingerprint of the key to use; null = the agent's first keys.</summary>
+    public string? AgentKey { get; set; }
+
+    /// <summary>A shell of this computer instead of a server (<see cref="Local.LocalShells"/>). Never saved.</summary>
+    public string? LocalShell { get; set; }
 
     /// <summary>Path of a private key file on disk (read only; RickSSH never modifies it).</summary>
     public string? PrivateKeyPath { get; set; }

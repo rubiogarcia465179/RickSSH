@@ -2,6 +2,7 @@
 // Run through tests/e2e/run-e2e.sh (Windows host + WSL test servers). Usage: node rickssh-e2e.mjs <dropFile> <outDir>
 import net from 'node:net';
 import fs from 'node:fs';
+import { watch } from './watchdog.mjs';
 const [,, dropPath, shotDir] = process.argv;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(...a);
@@ -37,6 +38,7 @@ const allOpen = (n) => `rickssh.views.length === ${n} && rickssh.views.every(v =
 
 await cdp('Runtime.enable'); await cdp('Page.enable');
 await until('!!window.rickssh', 15000, 'app booted');
+watch(js, sleep);
 // The files panel lives in the left column (MobaXterm style), in place of the session list while connected.
 // Test-only: answer host-key prompts automatically (a person must do this in real use).
 await js(`new MutationObserver(() => { const b = document.querySelector('.overlay .hostkey') && document.querySelector('.overlay .btn.primary'); if (b) b.click(); }).observe(document.body, { childList: true, subtree: true })`);
@@ -50,7 +52,7 @@ await check('UI throughput: 64 MiB fully parsed by xterm.js', () => js(`(async (
   await new Promise(res => { const d = v.term.onWriteParsed(() => { const b = v.term.buffer.active; for (let i = Math.max(0, b.length - 5); i < b.length; i++) if (b.getLine(i).translateToString(true).startsWith('__END__')) { d.dispose(); res(); return; } }); }); v.term.input('clear; echo rick-$((6*7)); seq 1 60\\r', true); return (64 / ((performance.now() - t) / 1000)).toFixed(1) + ' MiB/s'; })()`));
 await check('paste file from clipboard -> cwd', async () => { await js('rickssh.active.focus()'); await key('v', 2, 'KeyV', 86); await until(`[...rickssh.transfers.values()].some(t => t.label === 'pasted-file.txt' && t.state === 'done')`); return 'uploaded'; });
 await check('drop file on terminal -> cwd', async () => { const box = await js(`(() => { const r = rickssh.active.body.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); for (const t of ['dragEnter', 'dragOver', 'drop']) await cdp('Input.dispatchDragEvent', { type: t, x: box[0], y: box[1], data: { items: [], files: [dropPath], dragOperationsMask: 1 } }); await until(`[...rickssh.transfers.values()].some(t => t.label === 'dropped-file.txt' && t.state === 'done')`); return 'uploaded'; });
-await check('drop a virtual file (no path, like a photo from a browser) -> cwd', async () => { await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'virtual-photo.png', { type: 'image/png' })); const b = rickssh.active.body; for (const t of ['dragover', 'drop']) b.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt })); })()`); await until(`[...rickssh.transfers.values()].some(t => t.label === 'virtual-photo.png' && t.state === 'done')`); return 'uploaded'; });
+await check('drop a virtual file (no path, like a photo from a browser) -> cwd', async () => { await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'virtual-photo.png', { type: 'image/png' })); const b = rickssh.active.body; for (const t of ['dragover', 'drop']) b.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt })); })()`); await until(`[...rickssh.transfers.values()].some(t => t.label === 'virtual-photo.png' && t.state === 'done')`); await until(has('virtual-photo.png'), 3000, 'path pasted'); await js(`rickssh.active.term.input('\\x15', true)`); return 'uploaded, path pasted'; });
 await check('dropped text is typed, not uploaded', async () => { await js(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'echo dropped-$((40+2))'); rickssh.active.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); })()`); await key('Enter', 0, 'Enter', 13, '\r'); await until(has('dropped-42'), 3000, 'echo'); return 'typed'; });
 await check('right-click Copy gives the keyboard back to the terminal', async () => { await js('rickssh.active.focus()'); await js('rickssh.active.term.selectAll()'); await js(`rickssh.active.body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 600, clientY: 300 }))`); await until(`!!document.querySelector('.context-menu')`, 2000, 'menu');
   await js(`[...document.querySelectorAll('.context-menu .menu-item')].find(b => b.textContent.startsWith('Copy')).click()`); await sleep(100); const r = await js(`({ focused: rickssh.active.body.contains(document.activeElement), selection: rickssh.active.term.hasSelection() })`); if (!r.focused || r.selection) throw new Error(JSON.stringify(r)); return 'focused, selection cleared'; });

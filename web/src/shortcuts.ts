@@ -20,6 +20,7 @@ export type ActionId =
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
+  | 'savedCommands'
   | 'tunnels'
   | 'settings'
   | 'focusSessions'
@@ -49,6 +50,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   zoomIn: 'Font bigger',
   zoomOut: 'Font smaller',
   zoomReset: 'Font reset',
+  savedCommands: 'Saved commands',
   tunnels: 'Tunnels of this connection',
   settings: 'Settings',
   focusSessions: 'Search sessions',
@@ -79,6 +81,7 @@ export const DEFAULT_SHORTCUTS: Record<ActionId, string> = {
   zoomIn: 'Ctrl+=',
   zoomOut: 'Ctrl+-',
   zoomReset: 'Ctrl+0',
+  savedCommands: 'Ctrl+Shift+S',
   tunnels: 'Ctrl+Shift+U',
   settings: 'Ctrl+,',
   focusSessions: 'Ctrl+Shift+K',

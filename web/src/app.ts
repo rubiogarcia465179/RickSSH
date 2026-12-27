@@ -1,17 +1,20 @@
 import { isDev, on, onAsk, onOutput, rpc, sendDrop, sendFiles, sendInput, sendInputMany } from './bridge';
 import { append, clear, formatBytes, h, icon, iconButton } from './dom';
+import { imagePathsText, localPathsText } from './drop';
 import { autoLayout, groupColor } from './layout';
-import { parseSettings, type Settings } from './settings';
+import { asPaste, hasLineBreak } from './paste';
+import { parseSettings, type SavedCommand, type Settings } from './settings';
 import { comboFromEvent, findAction, type ActionId } from './shortcuts';
 import { PANE_MIME, TermView, type TermHooks } from './terminals';
-import { routeOf, type LocalAddress, type Profile, type ProfileDoc, type ServerStats, type TerminalInfo, type TransferProgress } from './types';
+import { routeOf, type LocalAddress, type LocalShell, type Profile, type ProfileDoc, type ServerStats, type TerminalInfo, type TransferProgress } from './types';
 import { applyAppTheme, findAppTheme, isDark } from './appThemes';
-import { contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast, heavyUploadDialog } from './ui/dialogs';
+import { confirmDialog, contextMenu, hostKeyDialog, promptDialog, secretDialog, setOsName, toast, heavyUploadDialog, riskyPasteDialog } from './ui/dialogs';
 import { MultiExecBar } from './ui/multiexec';
 import { openSessionEditor } from './ui/sessionEditor';
 import { openSettingsDialog } from './ui/settingsDialog';
 import { SftpPanel } from './ui/sftp';
 import { Sidebar } from './ui/sidebar';
+import { openSavedCommands } from './ui/snippets';
 import { openTunnelsDialog } from './ui/tunnels';
 import { openQuickOpen } from './ui/quickOpen';
 import { fromGroups, insertNear, isEmptySlot, leaf, leaves, removeBalanced, removeLeaf, replaceLeaf, signature as tileSignature, snap, tileViews, zoneAt, zoneRect, type Tile, type Zone } from './tiles';
@@ -35,6 +38,7 @@ export class App {
   viewMode: 'tabs' | 'split';
   multiExecOpen = false;
   broadcast = false;
+  private readonly os: NonNullable<InitData['os']>;
   readonly transfers = new Map<string, TransferProgress>();
 
   private readonly byTermId = new Map<string, TermView>();
@@ -118,6 +122,7 @@ export class App {
 
     this.applyTheme();
     setOsName(init.os ?? 'windows');
+    this.os = init.os ?? 'windows';
     this.wireBridge();
     this.wireKeys();
     this.wireArrange();
@@ -177,15 +182,21 @@ export class App {
     });
     // Back from sleep or a network change: reconnect dropped sessions at once, and redraw glyphs
     // (the GPU may return a stale atlas after sleep, which shows as garbled characters).
-    const wake = () => {
+    // Only after a real absence: redrawing every glyph of every terminal is slow, and coming back
+    // from copying something in another window must feel instant.
+    let awaySince = 0;
+    const away = () => (awaySince ||= Date.now());
+    const wake = (redraw = awaySince > 0 && Date.now() - awaySince > 60_000) => {
+      awaySince = 0;
       for (const v of this.views) {
-        v.refreshGlyphs();
+        if (redraw) v.refreshGlyphs();
         if (v.state === 'closed' && v.lost && v.profile.advanced.autoReconnect && !v.closedByUser) void this.reconnect(v);
       }
     };
-    window.addEventListener('focus', wake);
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
-    on('net', () => setTimeout(wake, 1500));
+    window.addEventListener('blur', away);
+    window.addEventListener('focus', () => wake());
+    document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? wake() : away()));
+    on('net', () => setTimeout(() => wake(true), 1500));
     on('cwd', ({ id, cwd }) => {
       const view = this.byTermId.get(id);
       if (!view) return;
@@ -194,6 +205,15 @@ export class App {
         this.renderStatus();
         this.sftp.terminalCwdChanged(view);
       }
+    });
+    // Pictures dropped or pasted on a terminal are on the server now: paste their paths there, as a local terminal
+    // does, so the program running in it (Claude Code, Codex...) sees them. Sent to this terminal only,
+    // not through term.paste(): with multi-execution on, the other servers don't have the files.
+    on('dropped', ({ term, paths, local }: { term: string; paths: string[]; local?: boolean }) => {
+      const view = this.byTermId.get(term);
+      const text = local ? localPathsText(paths, view?.profile.localShell ?? '') : imagePathsText(paths);
+      if (!text || view?.state !== 'open') return;
+      this.sendText(view, text, false);
     });
     on('xfer', (p: TransferProgress) => {
       // Progress of a transfer already shown: only its numbers change. Redrawing the rows ten times
@@ -265,6 +285,8 @@ export class App {
     const space = this.settings.activeSpace;
     if (reveal && space !== null && profile.spaceId !== space) this.setSpace(null);
     const view = new TermView(profile, this.settings, this.hooks);
+    // The first number no open terminal of this session has.
+    while (this.views.some((v) => v.profile.id === profileId && v.slot === view.slot)) view.slot++;
     view.order = ++this.orderSeq;
     this.views.push(view);
     if (this.placeNext) {
@@ -347,15 +369,17 @@ export class App {
     view.resetModes();
     // A second terminal on a connected server opens at once (same connection): nothing to announce.
     const instant = !forceNew && this.views.some((x) => x !== view && x.profile.id === p.id && x.state === 'open');
-    if (!instant) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${routeOf(p).length ? ` via SSH bridge ${routeOf(p).map((b) => (b.sessionId ? this.doc.sessions.find((s: Profile) => s.id === b.sessionId)?.name : b.host)).join(' → ')}` : ''}...`);
+    if (!instant && !p.localShell) view.writeNotice(`Connecting to ${p.username ? p.username + '@' : ''}${p.host}:${p.port}${routeOf(p).length ? ` via SSH bridge ${routeOf(p).map((b) => (b.sessionId ? this.doc.sessions.find((s: Profile) => s.id === b.sessionId)?.name : b.host)).join(' → ')}` : ''}...`);
     try {
       performance.mark('rickssh:term.open');
-      const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt });
+      const info = await rpc<TerminalInfo>('term.open', { profileId: p.id, cols: view.term.cols, rows: view.term.rows, forceNew, colorPrompt: this.settings.colorPrompt, slot: view.slot });
       if (!this.views.includes(view)) {
         void rpc('term.close', { id: info.id });
         return;
       }
       view.info = info;
+      // Its console wraps lines in its own way; xterm.js has to know which one when the window is resized.
+      if (info.localBuild) view.term.options.windowsPty = { backend: 'conpty', buildNumber: info.localBuild };
       view.reconnectAttempts = 0;
       view.lost = false;
       this.byTermId.set(info.id, view);
@@ -369,7 +393,7 @@ export class App {
       this.sidebar.render();
       void this.pollStats();
       // Like MobaXterm: connecting shows that server's files where the session list was.
-      if (this.settings.autoOpenFiles && view === this.active) this.sftp.show(true, 'files');
+      if (this.settings.autoOpenFiles && view === this.active && !p.localShell) this.sftp.show(true, 'files');
       if (view === this.active) view.focus();
     } catch (e) {
       view.setState('closed');
@@ -395,6 +419,7 @@ export class App {
 
   close(view: TermView): void {
     view.closedByUser = true;
+    if (view.profile.advanced.persistent && view.state === 'open') toast(`${this.numberedTitle(view)} keeps running on the server. Open the session again to continue.`, 'info', 5000);
     if (view.info) {
       this.byTermId.delete(view.info.id);
       void rpc('term.close', { id: view.info.id });
@@ -471,6 +496,23 @@ export class App {
     }
   }
 
+  /** The shells installed on this computer (none on Linux and macOS). */
+  localShells(): Promise<LocalShell[]> {
+    return rpc<LocalShell[]>('local.list').then((l) => l ?? []).catch(() => []);
+  }
+
+  /** Opens a shell of this computer (PowerShell, WSL...). */
+  async openLocal(key: string, near?: TermView): Promise<void> {
+    try {
+      const profile = await rpc<Profile>('local.profile', { key });
+      if (!this.quickProfiles.some((q) => q.id === profile.id)) this.quickProfiles.push(profile);
+      if (near) this.setPlacement({ after: near });
+      await this.open(profile.id);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+
   /** Keeps a quick-connect session: the session editor opens with it filled in. */
   async saveQuick(view: TermView): Promise<void> {
     const saved = await openSessionEditor(this, view.profile, null);
@@ -510,18 +552,21 @@ export class App {
       } else {
         sendInput(view.info.id, data);
       }
+      if (data.includes('\r')) this.askFolder(view);
     },
     key: (view, e) => this.terminalKey(view, e),
+    plainKeys: (view) => this.broadcast && view.selected,
     prompt: (view) => this.commandFinished(view),
+    attention: (view, text) => this.attention(view, text),
     focus: (view) => this.setActive(view),
     contextMenu: (view, e) => this.terminalMenu(view, e),
     drop: (view, data) => {
       if (!view.info || view.state !== 'open') return toast('Connect first, then drop files.', 'error');
-      sendDrop({ term: view.info.id, fallbackDir: this.sftp.dirFor(view) }, data);
+      sendDrop({ term: view.info.id, fallbackDir: this.sftp.dirFor(view), announce: true }, data);
     },
     dropImage: (view, src) => {
       if (!view.info || view.state !== 'open') return toast('Connect first, then drop files.', 'error');
-      const meta = { term: view.info.id, fallbackDir: this.sftp.dirFor(view) };
+      const meta = { term: view.info.id, fallbackDir: this.sftp.dirFor(view), announce: true };
       if (src.startsWith('data:')) {
         void fetch(src).then((r) => r.blob()).then((b) => {
           const ext = (b.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace(/\+.*/, '');
@@ -575,10 +620,81 @@ export class App {
   private commandFinished(view: TermView): void {
     const took = view.commandStart ? performance.now() - view.commandStart : 0;
     view.commandStart = 0;
-    if (took < 5000 || this.onScreen(view)) return;
+    if (took < 5000) return;
+    const text = `Command finished (${Math.round(took / 1000)} s)`;
+    if (took >= 10_000 && !document.hasFocus()) this.notify(view, text);
+    if (this.onScreen(view)) return;
     view.alert = 'done';
     this.renderTabs();
-    toast(`${this.numberedTitle(view)}: command finished (${Math.round(took / 1000)} s)`, 'success');
+    toast(`${this.numberedTitle(view)}: ${text[0].toLowerCase()}${text.slice(1)}`, 'success');
+  }
+
+  /** The bell, or a notification from a program (Claude Code waiting for an answer, for example). */
+  private attention(view: TermView, text: string): void {
+    const onScreen = this.onScreen(view), focused = document.hasFocus();
+    if (view.state !== 'open' || (onScreen && focused)) return;
+    if (!onScreen && view.alert !== 'attention') {
+      view.alert = 'attention';
+      this.renderTabs();
+    }
+    // A program can ring many times in a row: one message per 5 s and terminal.
+    if (view.lastAttention && performance.now() - view.lastAttention < 5000) return;
+    view.lastAttention = performance.now();
+    const clean = text.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 200);
+    if (focused) toast(`${this.numberedTitle(view)}: ${clean}`, 'info', 5000);
+    else this.notify(view, clean);
+  }
+
+  /** A desktop notification; clicking it (Windows) brings that terminal to the front. */
+  private notify(view: TermView, text: string): void {
+    if (!this.settings.notifications || isDev) return;
+    const title = this.numberedTitle(view);
+    void rpc('app.notify', { title, text }).catch(() => {});
+    if (this.os !== 'windows' || typeof Notification === 'undefined') return; // elsewhere the host shows it
+    void Notification.requestPermission().then((permission) => {
+      if (permission !== 'granted') return;
+      const n = new Notification(title, { body: text, tag: view.key });
+      n.onclick = () => {
+        n.close();
+        void rpc('app.activate').catch(() => {});
+        if (!this.views.includes(view)) return;
+        if (this.settings.activeSpace !== null && view.profile.spaceId !== this.settings.activeSpace) this.setSpace(null);
+        this.setActive(view, true);
+      };
+    }).catch(() => {});
+  }
+
+  /** In tmux the shell can't report its folder, so ask for it once a command has had time to run. */
+  private askFolder(view: TermView): void {
+    if (!view.profile.advanced.persistent) return;
+    clearTimeout(view.folderTimer);
+    view.folderTimer = window.setTimeout(() => view.info && view.state === 'open' && void rpc('term.cwd', { id: view.info.id }).catch(() => {}), 700);
+  }
+
+  // ---------------------------------------------------------------- text sent by the app
+
+  private sendText(view: TermView, text: string, run: boolean): void {
+    if (!view.info || view.state !== 'open') return;
+    view.echo.reset();
+    if (run) {
+      view.commandStart = performance.now();
+      this.askFolder(view);
+    }
+    sendInput(view.info.id, asPaste(text, view.term.modes.bracketedPasteMode) + (run ? '\r' : ''));
+  }
+
+  /** Where a saved command goes: the selected terminals while multi-execution is open, else the active one. */
+  commandTargets(): TermView[] {
+    const list = this.multiExecOpen ? this.views.filter((v) => v.selected) : this.active ? [this.active] : [];
+    return list.filter((v) => v.state === 'open' && v.info);
+  }
+
+  async sendSaved(c: SavedCommand): Promise<void> {
+    const targets = this.commandTargets();
+    if (!targets.length) return toast(this.multiExecOpen ? 'Select the terminals first.' : 'Connect to a server first.', 'error');
+    // Meant to wait for Enter, but some terminal would run its lines at once.
+    if (!c.run && hasLineBreak(c.command) && targets.some((v) => !v.term.modes.bracketedPasteMode) && !(await riskyPasteDialog(c.command, targets.length))) return;
+    for (const v of targets) this.sendText(v, c.command, c.run);
   }
 
   private onScreen(view: TermView): boolean {
@@ -848,7 +964,8 @@ export class App {
 
   /** Builds the DOM for a layout; the gaps between parts can be dragged to resize. */
   private buildTile(t: Tile): HTMLElement {
-    if (t.t === 'leaf') return isEmptySlot(t.key) ? this.snapAssist(t.key) : this.views.find((v) => v.key === t.key)!.frame;
+    // An animated change runs a moment later: a terminal closed meanwhile is gone (and its closing draws the layout again).
+    if (t.t === 'leaf') return isEmptySlot(t.key) ? this.snapAssist(t.key) : this.views.find((v) => v.key === t.key)?.frame ?? h('div');
     const node = t;
     const a = h('div', { class: 'tile-part', style: { flex: `${node.ratio} 1 0` } }, this.buildTile(node.a));
     const b = h('div', { class: 'tile-part', style: { flex: `${1 - node.ratio} 1 0` } }, this.buildTile(node.b));
@@ -876,12 +993,15 @@ export class App {
     return el;
   }
 
-  /** Paste: text goes to the shell (bracketed paste); files and screenshots are uploaded to the shell's folder. */
+  /** Paste: text goes to the shell (bracketed paste); files and screenshots are uploaded to the shell's folder (a picture's path is then pasted: 'dropped'). */
   async paste(view: TermView | null = this.active): Promise<void> {
     if (!view?.info || view.state !== 'open') return;
     try {
       const r = await rpc<{ kind: string; text?: string; count?: number }>('clip.paste', { term: view.info.id, fallbackDir: this.sftp.dirFor(view) });
-      if (r.kind === 'text' && r.text) view.term.paste(r.text);
+      if (r.kind !== 'text' || !r.text) return;
+      const targets = this.broadcast && view.selected ? this.views.filter((v) => v.selected && v.state === 'open') : [view];
+      if (this.settings.pasteWarning && hasLineBreak(r.text) && targets.some((v) => !v.term.modes.bracketedPasteMode) && !(await riskyPasteDialog(r.text, targets.length))) return;
+      if (view.state === 'open') view.term.paste(r.text);
     } catch (e) {
       toast((e as Error).message, 'error');
     }
@@ -920,23 +1040,41 @@ export class App {
     contextMenu(e.clientX, e.clientY, [
       { label: 'Copy', hint: sc.copy, disabled: !view.term.hasSelection(), action: () => (this.copy(view), view.term.clearSelection()) },
       { label: 'Paste', hint: sc.paste, action: () => void this.paste(view) },
+      { label: 'Saved commands…', hint: sc.savedCommands, action: () => {
+        this.setActive(view);
+        openSavedCommands(this);
+      } },
       { label: 'Select all', action: () => view.term.selectAll() },
       { label: 'Find...', hint: sc.find, action: () => view.openSearch() },
       { label: 'Clear scrollback', action: () => view.term.clear() },
       { separator: true, label: '' },
+      ...(view.profile.localShell ? [] : [
       { label: 'SFTP browser here', hint: sc.toggleSftp, action: () => this.hooks.openSftp(view) },
-      { label: 'Tunnels...', hint: sc.tunnels, disabled: !view.info, action: () => void openTunnelsDialog(this, view) },
-      { label: 'Duplicate (same server, instant)', hint: sc.duplicateTab, action: () => this.hooks.duplicate(view) },
+      { label: 'Tunnels...', hint: sc.tunnels, disabled: !view.info, action: () => void openTunnelsDialog(this, view) }]),
+      { label: view.profile.localShell ? 'Duplicate' : 'Duplicate (same server, instant)', hint: sc.duplicateTab, action: () => this.hooks.duplicate(view) },
       { label: 'Open another session here…', hint: sc.quickOpen, action: () => this.quickOpen(view) },
-      { label: 'Open folder in VS Code', hint: sc.openVsCode, disabled: !view.info, action: () => void this.openVsCode(view) },
-      ...(this.isQuick(view) ? [{ label: 'Save as session…', action: () => void this.saveQuick(view) }] : []),
+      ...(view.profile.localShell ? [] : [{ label: 'Open folder in VS Code', hint: sc.openVsCode, disabled: !view.info, action: () => void this.openVsCode(view) }]),
+      ...(this.isQuick(view) && !view.profile.localShell ? [{ label: 'Save as session…', action: () => void this.saveQuick(view) }] : []),
       { label: 'Rename tab...', hint: sc.renameTab, action: () => void this.renameTab(view) },
       { label: this.viewMode === 'tabs' ? 'Show side by side' : 'Maximize', hint: sc.maximizePane, action: () => this.toggleMaximize(view) },
       { label: 'Minimize (keep it as a tab)', disabled: this.viewMode === 'tabs' && this.spaceViews().length < 2, action: () => this.minimize(view) },
       { separator: true, label: '' },
       { label: 'Reconnect', disabled: view.state === 'connecting', action: () => void this.reconnect(view) },
       { label: 'Close', hint: sc.closeTab, danger: true, action: () => this.close(view) },
+      ...(view.profile.advanced.persistent && view.state === 'open' ? [{ label: 'End it on the server…', danger: true, action: () => void this.endPersistent(view) }] : []),
     ]);
+  }
+
+  /** Closing a persistent terminal leaves its shell running; this stops it for good. */
+  private async endPersistent(view: TermView): Promise<void> {
+    if (!view.info || !(await confirmDialog('End it on the server', `Stop the shell of "${this.numberedTitle(view)}" and everything running in it?`, 'End it', true))) return;
+    try {
+      if (view.info) await rpc('term.endPersistent', { term: view.info.id });
+      view.setState('closed');
+      this.close(view);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
   }
 
   // ---------------------------------------------------------------- keyboard shortcuts
@@ -978,6 +1116,7 @@ export class App {
       case 'zoomIn': return this.zoom(1);
       case 'zoomOut': return this.zoom(-1);
       case 'zoomReset': return this.zoom(0);
+      case 'savedCommands': return openSavedCommands(this);
       case 'tunnels': return v ? openTunnelsDialog(this, v) : undefined;
       case 'settings': return openSettingsDialog(this);
       case 'focusSessions':
@@ -1232,7 +1371,7 @@ export class App {
           this.moveView(dragged, v, e.clientX < r.left + r.width / 2 ? 'before' : 'after', false);
         },
         'aria-selected': String(v === this.active),
-        title: `${v.profile.username}@${v.profile.host} (${v.group})`,
+        title: v.profile.localShell ? v.profile.name : `${v.profile.username}@${v.profile.host} (${v.group})`,
         onClick: () => this.setActive(v, true),
         // Double-click: another terminal on the same server, at once (rename: F2 or right-click).
         onDblclick: (e: MouseEvent) => !(e.target as HTMLElement).closest('button, input') && this.hooks.duplicate(v),
@@ -1245,7 +1384,7 @@ export class App {
         check,
         h('span', { class: 'dot', style: { background: groupColor(v.group) } }),
         h('span', { class: 'tab-title' }, this.numberedTitle(v)),
-        v.alert ? h('span', { class: 'tab-alert', title: v.alert === 'done' ? 'A command finished' : 'New output' }, v.alert === 'done' ? icon('check', 12) : null) : null,
+        v.alert ? h('span', { class: 'tab-alert', title: v.alert === 'done' ? 'A command finished' : v.alert === 'attention' ? 'Needs your attention' : 'New output' }, v.alert === 'done' ? icon('check', 12) : v.alert === 'attention' ? icon('bell', 12) : null) : null,
         iconButton('close', 'Close tab', (e) => {
           e.stopPropagation();
           this.close(v);
@@ -1272,6 +1411,7 @@ export class App {
       this.tabTools.append(iconButton('split', split ? `Side by side: on. Click to show one at a time (${sc.toggleSplit})` : `Side by side (${sc.toggleSplit})`, () => this.setViewMode(split ? 'tabs' : 'split'), split ? 'on' : ''));
     }
     this.tabTools.append(
+      iconButton('commands', `Saved commands (${sc.savedCommands})`, () => openSavedCommands(this)),
       iconButton('broadcast', `Multi-execution (${this.settings.shortcuts.toggleMultiExec})`, () => this.toggleMultiExec(), this.multiExecOpen ? 'on' : ''),
       iconButton('code', `Open the current folder in Visual Studio Code (${this.settings.shortcuts.openVsCode})`, () => void this.openVsCode(), this.active?.state === 'open' ? '' : 'dim'));
   }
@@ -1324,7 +1464,7 @@ export class App {
    */
   async pollStats(): Promise<void> {
     const v = this.active;
-    const wanted = this.settings.serverStats && !!v?.info && v.state === 'open' && v.stats !== null && document.visibilityState === 'visible';
+    const wanted = this.settings.serverStats && !v?.profile.localShell && !!v?.info && v.state === 'open' && v.stats !== null && document.visibilityState === 'visible';
     clearTimeout(this.statsTimer);
     this.statsTimer = wanted ? window.setTimeout(() => void this.pollStats(), 5000) : 0;
     if (!wanted || !v?.info || this.statsBusy) return;
@@ -1371,7 +1511,7 @@ export class App {
         h('span', { class: 'status-detail ' + cls, title }, h('span', { class: 'status-label' }, label), value);
       append(this.status,
         h('span', { class: 'status-state ' + v.state }, stateText),
-        h('span', { title: 'User, server and port' }, `${p.username ? p.username + '@' : ''}${p.host}:${p.port}`),
+        p.localShell ? h('span', {}, p.name) : h('span', { title: 'User, server and port' }, `${p.username ? p.username + '@' : ''}${p.host}:${p.port}`),
         resolved ? h('span', { title: `${p.host} resolves to this address` }, '→ ' + resolved) : null,
         // Short names in the bar, the full story in the tooltip (incl. the server's verified host key type).
         info?.keyExchange ? detail('KEX', info.keyExchange.replace(/-sha\d+(@openssh\.com)?$/, '') + (info.postQuantum ? ' · PQ' : ''),

@@ -41,6 +41,15 @@ public interface IHostPlatform
     /// <summary>Matches the window's title bar to the app theme (light or dark), where the OS allows it.</summary>
     void SetDarkTitleBar(bool dark) { }
 
+    /// <summary>
+    /// A terminal needs you while the app is in the background. On Windows the taskbar button
+    /// flashes (the page shows the notification itself); elsewhere the desktop shows it.
+    /// </summary>
+    void Notify(string title, string text) { }
+
+    /// <summary>Brings the window to the front (a notification was clicked).</summary>
+    void Activate() { }
+
     /// <summary>"windows", "linux" or "macos": the UI adapts shortcuts and labels.</summary>
     string OsName { get; }
 }

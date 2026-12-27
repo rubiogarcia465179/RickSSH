@@ -1,6 +1,6 @@
 // Shapes shared with the .NET side (System.Text.Json web defaults: camelCase, enums as names).
 
-export type AuthKind = 'Auto' | 'Password' | 'PrivateKey' | 'KeyboardInteractive';
+export type AuthKind = 'Auto' | 'Password' | 'PrivateKey' | 'KeyboardInteractive' | 'Agent';
 export type TunnelKind = 'Local' | 'Remote' | 'Dynamic';
 export type ShellIntegrationMode = 'Auto' | 'On' | 'Off';
 
@@ -31,6 +31,8 @@ export interface AdvancedSettings {
   preferFastCiphers: boolean;
   allowLegacyAlgorithms: boolean;
   alwaysNewConnection: boolean;
+  /** The shell runs in tmux on the server and survives a lost connection. */
+  persistent?: boolean;
   environment: Record<string, string>;
 }
 
@@ -45,6 +47,10 @@ export interface Profile {
   /** Position in "my own order" (drag and drop) mode. */
   sortOrder?: number;
   auth: AuthKind;
+  /** With 'Agent': fingerprint of the key to use; null = the agent's first keys. */
+  agentKey?: string | null;
+  /** A shell of this computer ("pwsh", "wsl:Ubuntu") instead of a server. */
+  localShell?: string | null;
   privateKeyPath?: string | null;
   publicKey?: string | null;
   jumpSessionId?: string | null;
@@ -102,6 +108,23 @@ export interface TerminalInfo {
   hostKeyAlgorithm: string;
   postQuantum: boolean;
   shellIntegration: boolean;
+  /** Windows build number for a shell of this computer; 0 = a server. */
+  localBuild?: number;
+}
+
+/** A shell of this computer (rpc local.list). */
+export interface LocalShell {
+  key: string;
+  name: string;
+}
+
+/** A key in the SSH agent (rpc keys.agent). */
+export interface AgentKey {
+  fingerprint: string;
+  type: string;
+  comment: string;
+  hardware: boolean;
+  publicKey: string;
 }
 
 export interface RemoteEntry {
@@ -196,6 +219,7 @@ export function blankProfile(folderId: string | null, spaceId: string | null = n
       preferFastCiphers: true,
       allowLegacyAlgorithms: false,
       alwaysNewConnection: false,
+      persistent: false,
       environment: {},
     },
     color: null,

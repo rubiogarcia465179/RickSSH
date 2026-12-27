@@ -16,13 +16,19 @@ RID=win-x64; [ "$ARCH" = "ARM64" ] && RID=win-arm64
 [ -n "${2:-}" ] && RID="$2"
 
 mkdir -p "$WORK/source"
-rm -rf "$WORK/source/src" "$WORK/source/tests" "$WORK/source/tools"
+rm -rf "$WORK/source/src" "$WORK/source/tests" "$WORK/source/tools" "$WORK/source/web/src"
 tar --exclude=bin --exclude=obj --exclude=node_modules --exclude=wwwroot -cf - \
   Directory.Build.props global.json RickSSH.sln src tests tools web | tar -xf - -C "$WORK/source"
 W="$(wslpath -w "$WORK/source")"
 
 echo "== web UI"
-(cd "$WORK/source/web" && /mnt/c/Windows/System32/cmd.exe /c "cd /d $W\\web && (if not exist node_modules npm ci --no-audit --no-fund) && npm run build" 2>&1 | tr -d '\r' | tail -5)
+# The kept node_modules is only good for the package list it was installed from.
+LOCK="$WORK/source/web/node_modules/.rickssh-lock"
+if ! cmp -s web/package-lock.json "$LOCK"; then
+  (cd "$WORK/source/web" && /mnt/c/Windows/System32/cmd.exe /c "cd /d $W\\web && npm ci --no-audit --no-fund" 2>&1 | tr -d '\r' | tail -3)
+  cp web/package-lock.json "$LOCK"
+fi
+(cd "$WORK/source/web" && /mnt/c/Windows/System32/cmd.exe /c "cd /d $W\\web && npm run build" 2>&1 | tr -d '\r' | tail -5)
 
 run() { (cd /mnt/c && "$DOTNET" "$@" --nologo 2>&1) | tr -d '\r' | grep -E "error|warn|Passed!|Failed!|Build succeeded|->" | sed 's/ \[[A-Z]:.*//' | sort -u | head -60; }
 
@@ -35,8 +41,9 @@ if [ "$MODE" = "publish" ] || [ "$MODE" = "install" ]; then
 else
   echo "== build + test"
   run build "$W\\RickSSH.sln" -c Release -p:SkipWebBuild=true
-  run test "$W\\tests\\RickSSH.Core.Tests\\RickSSH.Core.Tests.csproj" -c Release --no-build
-  run test "$W\\tests\\RickSSH.Host.Tests\\RickSSH.Host.Tests.csproj" -c Release --no-build
+  run test "$W\\tests\\RickSSH.Core.Tests\\RickSSH.Core.Tests.csproj" -c Release --no-build &
+  run test "$W\\tests\\RickSSH.Host.Tests\\RickSSH.Host.Tests.csproj" -c Release --no-build &
+  wait
 fi
 
 if [ "$MODE" = "install" ]; then

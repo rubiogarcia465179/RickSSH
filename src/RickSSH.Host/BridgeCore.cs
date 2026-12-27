@@ -3,10 +3,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RickSSH.Core;
 using RickSSH.Core.Import;
+using RickSSH.Core.Local;
 using RickSSH.Core.Profiles;
 using RickSSH.Core.Security;
 using RickSSH.Core.Sftp;
 using RickSSH.Core.Ssh;
+using RickSSH.Core.Sync;
 using RickSSH.Core.Terminal;
 
 namespace RickSSH.Host;
@@ -40,6 +42,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private readonly TransferManager _transfers = new();
     private readonly OutputHub _output;
     private readonly RemoteEditor _editor;
+    private readonly SessionSync _sync;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _asks = new();
     private readonly ConcurrentDictionary<string, BlobUpload> _blobs = new();
     private int _askSeq;
@@ -55,6 +58,9 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         _transfers.Progress += p => PostEvent("xfer", p);
         _editor = new RemoteEditor(_paths.TempDir, (level, text) => PostEvent("toast", new { level, text }));
         _s.Profiles.Changed += () => PostEvent("profiles", new { doc = _s.Profiles.Snapshot() });
+        _sync = new SessionSync(paths.Sync, _s.Profiles, _s.Vault);
+        _sync.Failed += message => PostEvent("toast", new { level = "error", text = "Sync: " + message });
+        _sync.Start();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
     }
 
@@ -115,6 +121,19 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
     public void OnMessage(string msg, IReadOnlyList<string>? droppedPaths = null)
     {
+        try
+        {
+            HandleMessage(msg, droppedPaths);
+        }
+        catch (Exception ex)
+        {
+            // A notice, not a message box: that would hold up every terminal until someone clicks it.
+            PostEvent("toast", new { level = "error", text = Friendly(ex) });
+        }
+    }
+
+    private void HandleMessage(string msg, IReadOnlyList<string>? droppedPaths)
+    {
         if (msg.Length > 2 && msg[0] == '\u0001')
         {
             HandleFast(msg);
@@ -146,13 +165,13 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 }
                 else if (real.Count > 0)
                 {
-                    _ = SafeUploadAsync(Str(root, "term"), real, OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                    _ = SafeUploadAsync(Str(root, "term"), real, OptStr(root, "dir"), OptStr(root, "fallbackDir"), announce: Flag(root, "announce"));
                 }
 
                 break;
             case "dropPaths":
                 // Linux: the file manager gave file:// URIs, so we still have real paths.
-                _ = SafeUploadAsync(Str(root, "term"), StrList(root, "paths").Where(LocalExists).ToList(), OptStr(root, "dir"), OptStr(root, "fallbackDir"));
+                _ = SafeUploadAsync(Str(root, "term"), StrList(root, "paths").Where(LocalExists).ToList(), OptStr(root, "dir"), OptStr(root, "fallbackDir"), announce: Flag(root, "announce"));
                 break;
             case "blob":
                 // macOS (and any web view without paths): the UI streams the dropped files' bytes.
@@ -307,6 +326,12 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             case "app.titleBar":
                 _ui.SetDarkTitleBar(p.GetProperty("dark").GetBoolean());
                 return null;
+            case "app.notify":
+                _ui.Notify(Str(p, "title"), Str(p, "text"));
+                return null;
+            case "app.activate":
+                _ui.Activate();
+                return null;
             case "folders.expand":
                 _s.Profiles.SetFolderExpanded(Str(p, "id"), p.GetProperty("expanded").GetBoolean());
                 return null;
@@ -355,6 +380,28 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 var payload = ProfileExporter.Decrypt(await File.ReadAllTextAsync(source), Str(p, "passphrase"));
                 return ProfileExporter.Import(payload, _s.Profiles, _s.Vault);
             }
+            case "sync.status":
+                return _sync.Status;
+            case "sync.enable":
+                await _sync.EnableAsync(Str(p, "folder"), OptStr(p, "passphrase"), Flag(p, "includeSecrets"));
+                return _sync.Status;
+            case "sync.disable":
+                await _sync.DisableAsync();
+                return _sync.Status;
+            case "sync.now":
+                await _sync.SyncNowAsync();
+                return _sync.Status;
+
+            // -------- shells of this computer
+            case "local.list":
+                return LocalShells.List().Select(s => new { s.Key, s.Name });
+            case "local.profile":
+            {
+                var shell = LocalShells.Get(Str(p, "key"));
+                // The same id every time: tabs of one shell count as one session, like a server's.
+                return _s.Profiles.AddTransient(new SessionProfile { Id = "local-" + shell.Key, Name = shell.Name, Host = "This PC", LocalShell = shell.Key });
+            }
+
             case "knownhosts.forget":
                 return _s.KnownHosts.Forget(Str(p, "host"), p.GetProperty("port").GetInt32());
 
@@ -363,6 +410,8 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 return KeyTools.GenerateEcdsaP256(OptStr(p, "comment") ?? $"{Environment.UserName}@rickssh");
             case "keys.publicFromText":
                 return KeyTools.PublicKeyLine(Str(p, "privateKey"), OptStr(p, "passphrase"), OptStr(p, "comment") ?? "");
+            case "keys.agent":
+                return (await SshAgent.ListAsync()).Select(k => new { k.Fingerprint, k.Type, k.Comment, k.Hardware, publicKey = k.PublicKeyLine });
             case "keys.install":
                 return await InstallPublicKeyAsync(Term(p));
 
@@ -380,16 +429,30 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 var rows = p.GetProperty("rows").GetInt32();
                 var fresh = p.TryGetProperty("forceNew", out var fn) && fn.GetBoolean();
                 var colorPrompt = !p.TryGetProperty("colorPrompt", out var cp) || cp.GetBoolean();
+                // Which terminal of this session it is (1, 2...): a persistent one finds its tmux session again by it.
+                var slot = p.TryGetProperty("slot", out var sl) && sl.TryGetInt32(out var slotNumber) ? slotNumber : 1;
                 // Off the UI thread: connecting may block on host-key or password prompts the UI answers.
-                return await Task.Run(() => _sessions.OpenTerminalAsync(profileId, cols, rows, fresh, CancellationToken.None, colorPrompt));
+                return await Task.Run(() => _sessions.OpenTerminalAsync(profileId, cols, rows, fresh, CancellationToken.None, colorPrompt, slot));
             case "term.close":
                 _output.Forget(Str(p, "id"));
                 _sessions.CloseTerminal(Str(p, "id"));
                 return null;
+            case "term.endPersistent":
+            {
+                // Ends the tmux session on the server, with what runs in it; the terminal closes by itself.
+                var term = Term(p);
+                if (term.PersistentName is { } persistent)
+                {
+                    await term.Connection.RunAsync(TmuxPersistence.KillCommand(persistent));
+                }
+
+                return null;
+            }
+
             case "vscode.open":
             {
                 var term = Term(p);
-                var folder = OptStr(p, "folder") ?? term.Cwd ?? await RemoteFs.HomeAsync(term.Connection);
+                var folder = OptStr(p, "folder") ?? await term.CurrentDirAsync() ?? await RemoteFs.HomeAsync(term.Connection);
                 var profile = _s.Profiles.Get(term.Connection.Profile.Id) ?? term.Connection.Profile;
                 VsCodeLauncher.Open(profile, folder, _ui.OsName, OptStr(p, "codePath"));
                 return new { folder, found = true };
@@ -407,11 +470,11 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             }
 
             case "term.cwd":
-                return _sessions.Get(Str(p, "id"))?.Cwd;
+                return _sessions.Get(Str(p, "id")) is { } asked ? await asked.CurrentDirAsync() : null;
 
             // -------- an image dragged out of a web page (no file attached)
             case "drop.url":
-                return await DropUrlAsync(Str(p, "term"), Str(p, "url"), OptStr(p, "dir"), OptStr(p, "fallbackDir"));
+                return await DropUrlAsync(Str(p, "term"), Str(p, "url"), OptStr(p, "dir"), OptStr(p, "fallbackDir"), Flag(p, "announce"));
 
             // -------- clipboard
             case "clip.paste":
@@ -420,7 +483,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
                 await _ui.WriteClipboardTextAsync(Str(p, "text"));
                 return null;
 
-            // -------- SFTP
+            // -------- SFTP (a server's files; a local terminal has none)
             case "sftp.list":
             {
                 // SFTP, or plain shell commands when the server has SFTP switched off (Junos routers).
@@ -556,6 +619,11 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
 
     private string? TryPublicKey(SessionProfile profile)
     {
+        if (profile.Auth == AuthKind.Agent)
+        {
+            return null; // the editor filled it in from the agent
+        }
+
         try
         {
             var text = _s.Vault.Get(SecretKeys.PrivateKey(profile.Id))
@@ -614,11 +682,19 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private const int HeavyFiles = 300;
     private const long HeavyBytes = 20L << 20;
 
+    /// <param name="announce">Dropped or pasted on a terminal: tell the UI where the files are on the server once they are complete ("dropped").</param>
     /// <returns>The transfer id; empty when the user cancelled at the node_modules question.</returns>
-    private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true)
+    private async Task<string> UploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true, bool announce = false)
     {
         var term = Term(termId);
-        dir ??= term.Cwd ?? fallbackDir ?? await RemoteFs.HomeAsync(term.Connection);
+        if (term.IsLocal)
+        {
+            // Nothing to copy: the shell can open the files where they are.
+            PostEvent("dropped", new { term = termId, paths, local = true });
+            return "";
+        }
+
+        dir ??= await term.CurrentDirAsync() ?? fallbackDir ?? await RemoteFs.HomeAsync(term.Connection);
         List<string>? exclude = null;
         if (askHeavy)
         {
@@ -640,16 +716,23 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         }
 
         // Progress shows in the status bar and the file panel; a toast comes when it is done.
-        return _transfers.Upload(term.Connection, paths, dir, null, exclude);
+        Action<string>? onDone = null;
+        if (announce)
+        {
+            var remote = paths.Where(File.Exists).Select(p => RemotePath.Combine(dir, Path.GetFileName(p))).ToList();
+            onDone = _ => PostEvent("dropped", new { term = termId, paths = remote });
+        }
+
+        return _transfers.Upload(term.Connection, paths, dir, onDone, exclude);
     }
 
-    private async Task SafeUploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true)
+    private async Task SafeUploadAsync(string termId, IReadOnlyList<string> paths, string? dir, string? fallbackDir, bool askHeavy = true, bool announce = false)
     {
         try
         {
             if (paths.Count > 0)
             {
-                await UploadAsync(termId, paths, dir, fallbackDir, askHeavy);
+                await UploadAsync(termId, paths, dir, fallbackDir, askHeavy, announce);
             }
         }
         catch (Exception ex)
@@ -713,14 +796,14 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         }
 
         var roots = StrList(m, "roots").Select(r => Path.Combine(upload.Root, r)).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        _ = SafeUploadAsync(Str(m, "term"), roots, OptStr(m, "dir"), OptStr(m, "fallbackDir"));
+        _ = SafeUploadAsync(Str(m, "term"), roots, OptStr(m, "dir"), OptStr(m, "fallbackDir"), announce: Flag(m, "announce"));
     }
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private const long MaxDroppedImage = 256L << 20;
 
     /// <summary>Downloads an image dragged from a web page and uploads it like a dropped file.</summary>
-    private async Task<object?> DropUrlAsync(string termId, string url, string? dir, string? fallbackDir)
+    private async Task<object?> DropUrlAsync(string termId, string url, string? dir, string? fallbackDir, bool announce)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
@@ -757,7 +840,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             }
         }
 
-        await UploadAsync(termId, [path], dir, fallbackDir);
+        await UploadAsync(termId, [path], dir, fallbackDir, announce: announce);
         return null;
     }
 
@@ -812,7 +895,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
         var clip = await _ui.ReadClipboardAsync(_paths.TempDir);
         if (clip.Kind == "files")
         {
-            var xfer = await UploadAsync(termId, clip.Files, null, fallbackDir);
+            var xfer = await UploadAsync(termId, clip.Files, null, fallbackDir, announce: true);
             return new { kind = "files", count = clip.Files.Count, transfer = xfer };
         }
 
@@ -844,6 +927,8 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
             ? new SecretAnswer(value, answer.TryGetProperty("save", out var s) && s.GetBoolean())
             : null;
     }
+
+    public void Tell(string text) => PostEvent("toast", new { level = "info", text });
 
     private async Task<JsonElement> AskAsync(string kind, object data)
     {
@@ -890,6 +975,9 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     private static string? OptStr(JsonElement p, string name) =>
         p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
+    private static bool Flag(JsonElement p, string name) =>
+        p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
     private static List<string> StrList(JsonElement p, string name) =>
         p.GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToList();
 
@@ -920,6 +1008,7 @@ public sealed class BridgeCore : ITerminalSink, IConnectPrompts, IDisposable
     public void Dispose()
     {
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        _sync.Dispose();
         _editor.Dispose();
         _sessions.Dispose();
     }

@@ -261,10 +261,10 @@ export class SftpPanel {
     // The view the user picked (Files / Sessions / Transfers) is kept; only connecting a session
     // from the Sessions list switches to its files (App.connect).
     this.renderChrome();
-    if (!view.info || view.state !== 'open') {
+    if (view.profile.localShell || !view.info || view.state !== 'open') {
       this.path = null;
       this.entries = [];
-      this.error = view.state === 'closed' ? 'Disconnected. Press Enter in the terminal to reconnect.' : 'Connecting…';
+      this.error = view.profile.localShell ? 'This terminal runs on your computer. The files of a server show here.' : view.state === 'closed' ? 'Disconnected. Press Enter in the terminal to reconnect.' : 'Connecting…';
       this.render();
       return;
     }
